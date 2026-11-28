@@ -181,6 +181,27 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("%w: issues use states the bundle does not define: %s", ErrValidation, strings.Join(missing, ", "))
 	}
+	// Cycles: refuse what CreateCycle would refuse, and issues naming a
+	// cycle the bundle does not define.
+	cycleKnown := map[string]bool{}
+	for _, c := range b.Cycles {
+		name := strings.TrimSpace(c.Name)
+		if name == "" {
+			return nil, fmt.Errorf("%w: the bundle has a cycle with no name", ErrValidation)
+		}
+		if !slices.Contains([]string{"", "upcoming", "active", "completed"}, c.Status) {
+			return nil, fmt.Errorf("%w: cycle %q has an unknown status %q", ErrValidation, name, c.Status)
+		}
+		cycleKnown[foldKey(name)] = true
+	}
+	for _, ei := range b.Issues {
+		if name := strings.TrimSpace(ei.CycleName); name != "" && !cycleKnown[foldKey(name)] {
+			missing = append(missing, ei.Identifier+": "+strconv.Quote(ei.CycleName))
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%w: issues use cycles the bundle does not define: %s", ErrValidation, strings.Join(missing, ", "))
+	}
 	inBundle := map[string]bool{}
 	for _, ei := range b.Issues {
 		inBundle[ei.Identifier] = true
@@ -263,12 +284,13 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 			labelByName[foldKey(created.Name)] = created.ID
 		}
 	}
-	cycleByName := map[string]string{}
+	cycleByName := map[string]string{} // foldKey(name) -> cycle ID
 	for _, c := range b.Cycles {
 		created, err := s.CreateCycle(proj.ID, c.Name, c.Description, c.StartDate, c.EndDate, c.Status)
-		if err == nil {
-			cycleByName[strings.ToLower(c.Name)] = created.ID
+		if err != nil {
+			return nil, err
 		}
+		cycleByName[foldKey(created.Name)] = created.ID
 	}
 
 	identMap := map[string]string{} // old identifier -> new identifier
@@ -285,7 +307,7 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 			Description: ei.Description,
 			StateID:     stateByName[foldKey(ei.StateName)],
 			Priority:    ei.Priority,
-			CycleID:     cycleByName[strings.ToLower(ei.CycleName)],
+			CycleID:     cycleByName[foldKey(ei.CycleName)],
 			LabelIDs:    labelIDs,
 		})
 		if err != nil {
