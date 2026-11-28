@@ -151,15 +151,12 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("%w: issues use labels the bundle does not define: %s", ErrValidation, strings.Join(missing, ", "))
 	}
-	// A new project has the default states. A bundle state with a default's
-	// name sets that state's category, color and position; the others are
-	// created. Of two bundle states with the same name, the first counts.
-	stateKnown := map[string]bool{}
-	for _, st := range defaultStates {
-		stateKnown[foldKey(st.name)] = true
-	}
+	// A bundle with states gives the project exactly those, in place of the
+	// defaults; of two with the same name, the first counts. A bundle
+	// without states (hand-written, or from before states were exported)
+	// keeps the defaults.
 	var bundleStates []WorkflowState
-	seenState := map[string]bool{}
+	stateKnown := map[string]bool{}
 	for _, st := range b.States {
 		name := strings.TrimSpace(st.Name)
 		switch {
@@ -167,10 +164,14 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 			return nil, fmt.Errorf("%w: the bundle has a state with no name", ErrValidation)
 		case !validStateCategories[st.Category]:
 			return nil, fmt.Errorf("%w: state %q has an unknown category %q", ErrValidation, name, st.Category)
-		case !seenState[foldKey(name)]:
-			seenState[foldKey(name)] = true
+		case !stateKnown[foldKey(name)]:
 			stateKnown[foldKey(name)] = true
 			bundleStates = append(bundleStates, st)
+		}
+	}
+	if len(bundleStates) == 0 {
+		for _, st := range defaultStates {
+			stateKnown[foldKey(st.name)] = true
 		}
 	}
 	for _, ei := range b.Issues {
@@ -243,30 +244,27 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 		return nil, err
 	}
 
-	states, err := s.ListWorkflowStates(proj.ID)
-	if err != nil {
-		return nil, err
-	}
 	stateByName := map[string]string{} // foldKey(name) -> state ID
-	for _, st := range states {
-		stateByName[foldKey(st.Name)] = st.ID
-	}
-	for _, st := range bundleStates {
-		if id, ok := stateByName[foldKey(st.Name)]; ok {
-			var pos *float64
-			if st.Position > 0 {
-				pos = &st.Position
-			}
-			if _, err := s.UpdateWorkflowState(id, "", st.Category, st.Color, pos); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		created, err := s.CreateWorkflowState(proj.ID, strings.TrimSpace(st.Name), st.Category, st.Color, st.Position)
+	if len(bundleStates) == 0 {
+		states, err := s.ListWorkflowStates(proj.ID)
 		if err != nil {
 			return nil, err
 		}
-		stateByName[foldKey(created.Name)] = created.ID
+		for _, st := range states {
+			stateByName[foldKey(st.Name)] = st.ID
+		}
+	} else {
+		// The project is new, so no issue is in a default state yet.
+		if _, err := s.db.Exec(`DELETE FROM workflow_states WHERE project_id = ?`, proj.ID); err != nil {
+			return nil, err
+		}
+		for _, st := range bundleStates {
+			created, err := s.CreateWorkflowState(proj.ID, strings.TrimSpace(st.Name), st.Category, st.Color, st.Position)
+			if err != nil {
+				return nil, err
+			}
+			stateByName[foldKey(created.Name)] = created.ID
+		}
 	}
 	labels, err := s.ListLabels(proj.ID)
 	if err != nil {
