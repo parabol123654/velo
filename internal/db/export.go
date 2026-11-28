@@ -189,7 +189,7 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 		if name == "" {
 			return nil, fmt.Errorf("%w: the bundle has a cycle with no name", ErrValidation)
 		}
-		if !slices.Contains([]string{"", "upcoming", "active", "completed"}, c.Status) {
+		if c.Status != "" && !validCycleStatuses[c.Status] {
 			return nil, fmt.Errorf("%w: cycle %q has an unknown status %q", ErrValidation, name, c.Status)
 		}
 		cycleKnown[foldKey(name)] = true

@@ -194,7 +194,7 @@ func checkImportBatch(b *ImportBatch) error {
 		if strings.TrimSpace(c.Name) == "" {
 			return bad("a cycle has no name")
 		}
-		if c.Status != "" && c.Status != "upcoming" && c.Status != "active" && c.Status != "completed" {
+		if c.Status != "" && !validCycleStatuses[c.Status] {
 			return bad("cycle %q: invalid status %q", c.Name, c.Status)
 		}
 	}
