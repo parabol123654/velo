@@ -18,6 +18,8 @@ var validStateCategories = map[string]bool{
 	"canceled":  true,
 }
 
+var validCycleStatuses = map[string]bool{"upcoming": true, "active": true, "completed": true}
+
 func (s *Store) CreateProject(key, name, description string) (*Project, error) {
 	key = strings.ToUpper(strings.TrimSpace(key))
 	name = strings.TrimSpace(name)
@@ -300,7 +302,7 @@ func (s *Store) CreateCycle(projectID, name, description, startDate, endDate, st
 	if status == "" {
 		status = "active"
 	}
-	if status != "upcoming" && status != "active" && status != "completed" {
+	if !validCycleStatuses[status] {
 		return nil, fmt.Errorf("%w: invalid cycle status", ErrValidation)
 	}
 	c := &Cycle{
@@ -357,7 +359,7 @@ func (s *Store) UpdateCycle(id string, in UpdateCycleInput) (*Cycle, error) {
 		c.EndDate = strings.TrimSpace(*in.EndDate)
 	}
 	if in.Status != nil {
-		if st := *in.Status; st != "upcoming" && st != "active" && st != "completed" {
+		if st := *in.Status; !validCycleStatuses[st] {
 			return nil, fmt.Errorf("%w: invalid cycle status %q (upcoming, active or completed)", ErrValidation, st)
 		}
 		c.Status = *in.Status
