@@ -101,7 +101,7 @@ Each event belongs to a project (user events to none); a project-restricted toke
 
 Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed.
 
-None open.
+1. **JSON import keeps default labels the source project deleted.** A new project gets the default labels (bug, feature, improvement, chore), and import adds the bundle's next to them, so a source that deleted `bug` gets it back after export and import. Done when: importing a bundle with labels leaves the new project with exactly the bundle's labels, and an issue naming a default label the bundle omits is refused before anything is created.
 
 ## Next
 

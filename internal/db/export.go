@@ -254,16 +254,38 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 			stateByName[foldKey(st.Name)] = st.ID
 		}
 	} else {
-		// The project is new, so no issue is in a default state yet.
-		if _, err := s.db.Exec(`DELETE FROM workflow_states WHERE project_id = ?`, proj.ID); err != nil {
+		// Swap the defaults for the bundle's states in one transaction, so
+		// the project never has no states. Colors and positions default as
+		// in CreateWorkflowState.
+		tx, err := s.db.Begin()
+		if err != nil {
 			return nil, err
 		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`DELETE FROM workflow_states WHERE project_id = ?`, proj.ID); err != nil {
+			return nil, err
+		}
+		last := 0.0
 		for _, st := range bundleStates {
-			created, err := s.CreateWorkflowState(proj.ID, strings.TrimSpace(st.Name), st.Category, st.Color, st.Position)
-			if err != nil {
+			color, pos := st.Color, st.Position
+			if color == "" {
+				color = "#64748b"
+			}
+			if pos <= 0 {
+				pos = last + 1000
+			}
+			last = max(last, pos)
+			id := newID()
+			if _, err := tx.Exec(
+				`INSERT INTO workflow_states (id, project_id, name, category, color, position) VALUES (?, ?, ?, ?, ?, ?)`,
+				id, proj.ID, strings.TrimSpace(st.Name), st.Category, color, pos,
+			); err != nil {
 				return nil, err
 			}
-			stateByName[foldKey(created.Name)] = created.ID
+			stateByName[foldKey(st.Name)] = id
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
 		}
 	}
 	labels, err := s.ListLabels(proj.ID)
