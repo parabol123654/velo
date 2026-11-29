@@ -248,4 +248,41 @@ describe('theme', () => {
     await renderBoard();
     expect(screen.getByRole('button', { name: 'Dark theme' }).getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('System follows the OS while the page is open, until another theme is picked', async () => {
+    let osDark = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return osDark;
+      },
+      addEventListener: (_: string, f: () => void) => listeners.add(f),
+      removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+    }));
+    await renderBoard();
+    const html = document.documentElement;
+    expect(html.classList.contains('dark')).toBe(false);
+    osDark = true;
+    listeners.forEach((f) => f());
+    expect(html.classList.contains('dark')).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Light theme' }));
+    expect(listeners.size).toBe(0);
+    expect(html.classList.contains('dark')).toBe(false);
+  });
+
+  it('the command palette action cycles System, Light and Dark', async () => {
+    await renderBoard();
+    const next = async () => {
+      await userEvent.keyboard('{Control>}k{/Control}');
+      await userEvent.click(await screen.findByRole('button', { name: /Next Theme/ }));
+    };
+    await next();
+    expect(localStorage.getItem('velo-theme')).toBe('light');
+    await next();
+    expect(localStorage.getItem('velo-theme')).toBe('dark');
+    await next();
+    expect(localStorage.getItem('velo-theme')).toBeNull();
+    expect(screen.getByRole('button', { name: 'System theme' }).getAttribute('aria-pressed')).toBe('true');
+  });
 });

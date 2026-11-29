@@ -2,6 +2,11 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Native controls (date inputs, selects, scrollbars) follow the theme. */
+.dark {
+  color-scheme: dark;
+}
+
 @layer base {
   * {
     scrollbar-width: thin;

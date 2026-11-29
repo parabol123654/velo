@@ -7,6 +7,7 @@
     <script>
       // Apply the saved theme before the app loads so the page does not
       // flash the wrong one; src/theme.ts holds the same key and rule.
+      // A Content-Security-Policy on this page must allow this script (by hash).
       try {
         var t = localStorage.getItem('velo-theme');
         if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
