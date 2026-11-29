@@ -21,7 +21,7 @@ func TestImportCreatesBundleStates(t *testing.T) {
 		Issues: []ExportIssue{
 			{Identifier: "OLD-1", Title: "in QA", StateName: "QA"},
 			{Identifier: "OLD-2", Title: "Vietnamese, other case", StateName: "ĐANG LÀM"},
-			{Identifier: "OLD-3", Title: "default state", StateName: "done"},
+			{Identifier: "OLD-3", Title: "bundle state named like a default", StateName: "todo"},
 		},
 	}
 	proj, err := st.ImportProjectJSON(admin.ID, b)
@@ -39,10 +39,10 @@ func TestImportCreatesBundleStates(t *testing.T) {
 	if qa, ok := byName["QA"]; !ok || qa.Category != "started" || qa.Color != "#123456" || qa.Position != 3500 {
 		t.Fatalf("QA state not imported as in the bundle: %+v", byName["QA"])
 	}
-	if len(states) != 8 { // six defaults plus QA and Đang làm; Todo is not doubled
-		t.Fatalf("want 8 states, got %d: %+v", len(states), states)
+	if len(states) != 3 { // the bundle's states only; defaults it omits are not added
+		t.Fatalf("want 3 states, got %d: %+v", len(states), states)
 	}
-	for ident, want := range map[string]string{"IMP-1": "QA", "IMP-2": "Đang làm", "IMP-3": "Done"} {
+	for ident, want := range map[string]string{"IMP-1": "QA", "IMP-2": "Đang làm", "IMP-3": "Todo"} {
 		iss, err := st.GetIssue(ident)
 		if err != nil {
 			t.Fatal(err)

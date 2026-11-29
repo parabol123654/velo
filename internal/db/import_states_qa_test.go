@@ -110,8 +110,9 @@ func TestQAImportKeepsCategoryOfDefaultNamedState(t *testing.T) {
 }
 
 // Case variants: duplicate bundle states differing only by case make one
-// state; default names in another case are not doubled; whitespace around
-// names is trimmed; empty state means the default state.
+// state; the project gets only the bundle's states, as written; whitespace
+// around names is trimmed; an empty state means CreateIssue's default (the
+// first state, as the bundle has no unstarted one).
 func TestQAImportStateCaseAndSpaces(t *testing.T) {
 	st := newTestStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
@@ -137,13 +138,13 @@ func TestQAImportStateCaseAndSpaces(t *testing.T) {
 		t.Fatalf("import: %v", err)
 	}
 	names := qaStateNames(t, st, proj.ID)
-	if len(names) != 8 {
-		t.Fatalf("want 8 states, got %v", names)
+	if len(names) != 3 {
+		t.Fatalf("want the bundle's 3 states, got %v", names)
 	}
 	if qa, ok := names["QA"]; !ok || qa.Category != "started" {
 		t.Fatalf("want trimmed QA/started, got %+v", names)
 	}
-	for ident, want := range map[string]string{"IMP-1": "QA", "IMP-2": "QA", "IMP-3": "Done", "IMP-4": "ỨNG DỤNG", "IMP-5": "Todo", "IMP-6": "Todo"} {
+	for ident, want := range map[string]string{"IMP-1": "QA", "IMP-2": "QA", "IMP-3": "DONE", "IMP-4": "ỨNG DỤNG", "IMP-5": "QA", "IMP-6": "QA"} {
 		iss, err := st.GetIssue(ident)
 		if err != nil {
 			t.Fatal(err)
@@ -292,8 +293,8 @@ func TestQAImportStatesParallel(t *testing.T) {
 			t.Fatal(err)
 		}
 		names := qaStateNames(t, st, p.ID)
-		if len(names) != 7 {
-			t.Errorf("%s: want 7 states, got %v", key, names)
+		if len(names) != 1 {
+			t.Errorf("%s: want only its own state, got %v", key, names)
 		}
 		if _, ok := names["QA-"+key]; !ok {
 			t.Errorf("%s: missing its own state: %v", key, names)

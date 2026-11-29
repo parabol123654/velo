@@ -218,6 +218,9 @@ func (s *Server) applyGitRef(actorID, ref string, closeIt bool, dedupeKey, body 
 		return nil
 	}
 	stateID, err := s.store.CompletedStateID(iss.ProjectID)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil // no completed state to move to: the comment is enough
+	}
 	if err != nil {
 		return err
 	}
