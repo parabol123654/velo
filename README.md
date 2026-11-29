@@ -3,7 +3,7 @@
 A small, self-hosted issue tracker for individuals, small teams and their coding agents. One binary (~12 MB, web UI embedded), one SQLite file, no external services.
 
 - Projects with `DEV-1` style keys, sub-issues, labels, priorities, cycles (sprints) and `blocks` links.
-- Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open.
+- Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open. Theme: System, Light or Dark (sidebar footer), remembered per browser.
 - One-line filters, saved per user: `assignee:me is:open label:bug priority:>=high login`. Full-text search ignores accents (`dang nhap` finds `đăng nhập`).
 - Markdown with pasted screenshots and clickable `- [ ]` checklists.
 - A CLI, an MCP server and an agent runner, so coding agents work on the same board as people.
