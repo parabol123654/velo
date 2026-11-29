@@ -101,7 +101,7 @@ Each event belongs to a project (user events to none); a project-restricted toke
 
 Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed.
 
-None open.
+1. **Labels whose names differ only in non-ASCII case can coexist.** `CreateLabel` relies on `UNIQUE(project_id, name COLLATE NOCASE)`, which folds ASCII only, so a project can hold `lỗi` and `LỖI`; JSON import treats them as one label, so export and import merge them. Done when: creating or renaming a label refuses a name equal to another of the project's labels ignoring case, Unicode included (as saved filters do), with a 409.
 
 ## Next
 
