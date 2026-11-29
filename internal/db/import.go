@@ -219,6 +219,7 @@ type importer struct {
 
 	issues     map[string]*Issue   // external ID -> issue (ID and identifier), new or from an earlier run
 	labels     map[string]string   // foldKey(name) -> label ID
+	labelNamed map[string]string   // exact name -> label ID, which wins over labels
 	cycles     map[string]string   // foldKey(name) -> cycle ID
 	states     map[string]string   // foldKey(name) -> state ID
 	category   map[string]string   // category -> first state ID by position
@@ -275,6 +276,7 @@ func (im *importer) run(b *ImportBatch) error {
 func (im *importer) load() error {
 	im.issues = map[string]*Issue{}
 	im.labels = map[string]string{}
+	im.labelNamed = map[string]string{}
 	im.cycles = map[string]string{}
 	im.states = map[string]string{}
 	im.category = map[string]string{}
@@ -315,6 +317,9 @@ func (im *importer) load() error {
 				return err
 			}
 			m[foldKey(name)] = id
+			if table == "labels" {
+				im.labelNamed[name] = id
+			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -388,6 +393,9 @@ func (im *importer) state(it ImportIssue) (string, error) {
 
 func (im *importer) label(name string) (string, error) {
 	name = strings.TrimSpace(name)
+	if id, ok := im.labelNamed[name]; ok {
+		return id, nil
+	}
 	if id, ok := im.labels[foldKey(name)]; ok {
 		return id, nil
 	}
@@ -396,6 +404,7 @@ func (im *importer) label(name string) (string, error) {
 		return "", err
 	}
 	im.labels[foldKey(name)] = id
+	im.labelNamed[name] = id
 	im.res.LabelsCreated = append(im.res.LabelsCreated, name)
 	return id, nil
 }
