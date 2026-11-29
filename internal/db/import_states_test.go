@@ -86,7 +86,7 @@ func TestImportMatchesLabelsIgnoringUnicodeCase(t *testing.T) {
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
 	b := &ExportBundle{
 		Project: Project{Key: "IMP", Name: "Imported"},
-		Labels:  []Label{{Name: "lỗi", Color: "#000000"}, {Name: "LỖI", Color: "#ffffff"}},
+		Labels:  []Label{{Name: "lỗi", Color: "#000000"}, {Name: "LỖI", Color: "#ffffff"}, {Name: "bug"}},
 		Issues:  []ExportIssue{{Identifier: "OLD-1", Title: "a", Labels: []string{"LỖI", "BUG"}}},
 	}
 	if _, err := st.ImportProjectJSON(admin.ID, b); err != nil {
