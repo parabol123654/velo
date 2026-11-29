@@ -24,6 +24,7 @@ These hold for every change. Breaking one needs an explicit decision, recorded h
 | :-- | :-- |
 | Project | Unique `key` of 2–10 uppercase letters or digits, starting with a letter (`DEV`). Issue numbers come from `issue_seq`, incremented in the same transaction as the insert, so keys never collide. |
 | Workflow state | Per project, any name, but each belongs to one category: `backlog`, `unstarted`, `started`, `completed`, `canceled`. New projects get Backlog, Todo, In Progress, In Review, Done, Canceled. |
+| Label | Per project, with a color. Names are unique in a project ignoring case, Unicode included (`lỗi` and `LỖI` are one name), so creating a second is a 409 naming the first. New projects get bug, feature, improvement, chore. |
 | Issue | `KEY-N` identifier, optional parent in the same project (sub-issues; deleting a parent detaches its children; a parent change that would make a loop is refused with 400), Markdown description, priority 0–4 (none, low, medium, high, urgent), optional assignee and cycle, labels by ID or name (a label the project does not have is refused with 400 naming it, and nothing is written). A `PATCH` sends only the fields to change; there is no version check, so the last write wins. |
 | Issue link | Between two issues of the same project: `blocks`, `relates` (symmetric) or `duplicates`. The API also takes `blocked_by` and `duplicated_by` and stores the reversed form. A `blocks` link that would close a loop of any length is refused with 409 naming the existing chain. An issue's `blocked_by_count` counts blockers not yet completed or canceled; finishing, reopening or deleting a blocker pushes `issue.updated` for the issues it blocks. Unlinking removes every link between the pair. |
 | Picking up work | `next` returns the issue to start: state category `unstarted`, unassigned, not blocked; highest priority first with "no priority" last, then board order. Optional project and label filters. `claim` assigns it to the caller and moves it to the project's first `started` state; it fails with 409 if someone else holds it, it is finished, or it is blocked. The check and the write run in one transaction with a conditional `UPDATE`, so of a claim and a concurrent claim or manual assignment exactly one takes effect; updates always read the current row inside their transaction. |
@@ -101,7 +102,7 @@ Each event belongs to a project (user events to none); a project-restricted toke
 
 Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed.
 
-1. **Labels whose names differ only in non-ASCII case can coexist.** `CreateLabel` relies on `UNIQUE(project_id, name COLLATE NOCASE)`, which folds ASCII only, so a project can hold `lỗi` and `LỖI`; JSON import treats them as one label, so export and import merge them. Done when: creating or renaming a label refuses a name equal to another of the project's labels ignoring case, Unicode included (as saved filters do), with a 409.
+None open.
 
 ## Next
 
