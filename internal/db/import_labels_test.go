@@ -13,7 +13,7 @@ func TestImportRejectsUndefinedIssueLabels(t *testing.T) {
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
 	b := &ExportBundle{
 		Project: Project{Key: "IMP", Name: "Imported"},
-		Labels:  []Label{{Name: "infra", Color: "#000000"}},
+		Labels:  []Label{{Name: "infra", Color: "#000000"}, {Name: "bug"}},
 		Issues: []ExportIssue{
 			{Identifier: "OLD-1", Title: "ok", Labels: []string{"INFRA", "bug"}},
 			{Identifier: "OLD-2", Title: "bad", Labels: []string{"typo"}},
@@ -28,7 +28,7 @@ func TestImportRejectsUndefinedIssueLabels(t *testing.T) {
 	}
 	b.Issues = b.Issues[:1]
 	if _, err := st.ImportProjectJSON(admin.ID, b); err != nil {
-		t.Fatalf("import with defined and default labels: %v", err)
+		t.Fatalf("import with defined labels: %v", err)
 	}
 }
 
