@@ -717,9 +717,10 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 	return &cm, nil
 }
 
-// ListComments and ListActivities list in write order (rowid), not by
-// created_at: the wall clock can step back, and an imported comment keeps
-// the date it was written in the other tracker.
+// ListComments and ListActivities (and issueLinks) list in write order
+// (rowid), not by created_at: the wall clock can step back, and an imported
+// comment keeps the date it was written in the other tracker. This relies
+// on VACUUM INTO (velo backup) keeping rowids, which a test checks.
 func (s *Store) ListComments(issueID string) ([]Comment, error) {
 	rows, err := s.db.Query(`
 		SELECT c.id, c.issue_id, c.author_id, u.name, c.body, c.via, c.created_at, c.updated_at
