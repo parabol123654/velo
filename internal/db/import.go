@@ -392,7 +392,7 @@ func (im *importer) label(name string) (string, error) {
 		return id, nil
 	}
 	id := newID()
-	if _, err := im.tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, '#6366f1')`, id, im.proj.ID, name); err != nil {
+	if _, err := im.tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`, id, im.proj.ID, name, defaultLabelColor); err != nil {
 		return "", err
 	}
 	im.labels[foldKey(name)] = id

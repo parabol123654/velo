@@ -20,6 +20,9 @@ var validStateCategories = map[string]bool{
 
 var validCycleStatuses = map[string]bool{"upcoming": true, "active": true, "completed": true}
 
+// defaultLabelColor is a new label's color when none is given.
+const defaultLabelColor = "#6366f1"
+
 func (s *Store) CreateProject(key, name, description string) (*Project, error) {
 	key = strings.ToUpper(strings.TrimSpace(key))
 	name = strings.TrimSpace(name)
@@ -242,7 +245,7 @@ func (s *Store) CreateLabel(projectID, name, color string) (*Label, error) {
 		return nil, fmt.Errorf("%w: label name required", ErrValidation)
 	}
 	if color == "" {
-		color = "#6366f1"
+		color = defaultLabelColor
 	}
 	l := &Label{ID: newID(), ProjectID: projectID, Name: name, Color: color}
 	_, err := s.db.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`, l.ID, l.ProjectID, l.Name, l.Color)

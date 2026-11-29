@@ -113,6 +113,16 @@ func TestImportRoundTripOfChangedLabels(t *testing.T) {
 		t.Fatalf("project without labels: %s", got)
 	}
 
+	// An empty list is a project without labels, so even a default one is
+	// refused.
+	var empty ExportBundle
+	if err := json.Unmarshal([]byte(`{"project":{"key":"EMPTY","name":"Empty"},"labels":[],"issues":[{"identifier":"X-1","title":"t","labels":["bug"]}]}`), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ImportProjectJSON(admin.ID, &empty); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), `X-1: "bug"`) {
+		t.Fatalf("empty labels list with an issue labeled bug: %v", err)
+	}
+
 	var bare ExportBundle
 	if err := json.Unmarshal([]byte(`{"project":{"key":"BARE","name":"Bare"},"issues":[{"identifier":"X-1","title":"t","labels":["bug"]}]}`), &bare); err != nil {
 		t.Fatal(err)

@@ -322,7 +322,7 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 		for _, l := range bundleLabels {
 			color := l.Color
 			if color == "" {
-				color = "#6366f1"
+				color = defaultLabelColor
 			}
 			id := newID()
 			if _, err := tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`,
