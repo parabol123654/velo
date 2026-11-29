@@ -99,7 +99,7 @@ export function CommandPalette({
       },
     },
     {
-      label: 'Toggle Dark / Light Theme',
+      label: 'Next Theme (System → Light → Dark)',
       shortcut: 'T',
       icon: SunMoon,
       run: () => {
