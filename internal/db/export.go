@@ -130,15 +130,26 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 	// transaction, and CreateIssue refuses unknown ones. Names match with
 	// foldKey, so "LỖI" finds "lỗi"; CreateIssue's own SQLite NOCASE match
 	// folds ASCII only, so issues get label and state IDs below.
+	//
+	// A bundle with a labels list (even an empty one, as export writes for a
+	// project without labels) gives the project exactly those labels; of two
+	// with the same name, the first counts. A bundle without one keeps the
+	// default labels.
+	var bundleLabels []Label
 	known := map[string]bool{}
-	for _, l := range defaultLabels {
-		known[foldKey(l.name)] = true
-	}
 	for _, l := range b.Labels {
 		if foldKey(l.Name) == "" {
 			return nil, fmt.Errorf("%w: the bundle has a label with no name", ErrValidation)
 		}
-		known[foldKey(l.Name)] = true
+		if !known[foldKey(l.Name)] {
+			known[foldKey(l.Name)] = true
+			bundleLabels = append(bundleLabels, l)
+		}
+	}
+	if b.Labels == nil {
+		for _, l := range defaultLabels {
+			known[foldKey(l.name)] = true
+		}
 	}
 	var missing []string
 	for _, ei := range b.Issues {
@@ -288,20 +299,40 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 			return nil, err
 		}
 	}
-	labels, err := s.ListLabels(proj.ID)
-	if err != nil {
-		return nil, err
-	}
 	labelByName := map[string]string{} // foldKey(name) -> label ID
-	for _, l := range labels {
-		labelByName[foldKey(l.Name)] = l.ID
-	}
-	for _, l := range b.Labels {
-		if _, ok := labelByName[foldKey(l.Name)]; ok {
-			continue
+	if b.Labels == nil {
+		labels, err := s.ListLabels(proj.ID)
+		if err != nil {
+			return nil, err
 		}
-		if created, err := s.CreateLabel(proj.ID, l.Name, l.Color); err == nil {
-			labelByName[foldKey(created.Name)] = created.ID
+		for _, l := range labels {
+			labelByName[foldKey(l.Name)] = l.ID
+		}
+	} else {
+		// Swap the default labels for the bundle's in one transaction, as
+		// for states. Colors default as in CreateLabel.
+		tx, err := s.db.Begin()
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`DELETE FROM labels WHERE project_id = ?`, proj.ID); err != nil {
+			return nil, err
+		}
+		for _, l := range bundleLabels {
+			color := l.Color
+			if color == "" {
+				color = "#6366f1"
+			}
+			id := newID()
+			if _, err := tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`,
+				id, proj.ID, strings.TrimSpace(l.Name), color); err != nil {
+				return nil, err
+			}
+			labelByName[foldKey(l.Name)] = id
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
 		}
 	}
 	cycleByName := map[string]string{} // foldKey(name) -> cycle ID
