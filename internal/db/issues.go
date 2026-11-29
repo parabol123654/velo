@@ -365,8 +365,9 @@ func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
 		clauses = append(clauses, openBlockersSQL+" > 0")
 	}
 	for _, l := range f.Labels {
-		clauses = append(clauses, "EXISTS (SELECT 1 FROM issue_labels il JOIN labels lb ON lb.id = il.label_id WHERE il.issue_id = i.id AND (lb.id = ? OR lb.name = ? COLLATE NOCASE))")
-		args = append(args, l, l)
+		l = strings.TrimSpace(l)
+		clauses = append(clauses, labelMatchSQL)
+		args = append(args, l, l, l, l)
 	}
 	if f.ParentID == "root" {
 		clauses = append(clauses, "i.parent_id IS NULL")
@@ -379,9 +380,9 @@ func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
 	if f.Unblocked {
 		clauses = append(clauses, openBlockersSQL+" = 0")
 	}
-	if f.LabelID != "" {
-		clauses = append(clauses, "EXISTS (SELECT 1 FROM issue_labels il JOIN labels lb ON lb.id = il.label_id WHERE il.issue_id = i.id AND (lb.id = ? OR lb.name = ? COLLATE NOCASE))")
-		args = append(args, f.LabelID, f.LabelID)
+	if l := strings.TrimSpace(f.LabelID); l != "" {
+		clauses = append(clauses, labelMatchSQL)
+		args = append(args, l, l, l, l)
 	}
 	// NUL would cut the FTS query short; a query of quotes only leaves no FTS
 	// terms, and an empty MATCH is a syntax error, so match identifiers only.
@@ -921,16 +922,24 @@ func (s *Store) ProjectIDOf(kind, id string) (string, error) {
 	return pid, err
 }
 
-// setLabels adds labels, by ID or case-insensitive name, to an issue. Any
-// reference that is not a label of the project fails the whole call, so the
-// caller's transaction writes nothing.
+// labelMatchSQL matches an issue having the label given (four times) by ID or
+// by name ignoring case, Unicode included. Where an older version left two
+// labels differing only in non-ASCII case, the exact name picks one, and a
+// third spelling matches both (setLabels then takes the first by name).
+const labelMatchSQL = `EXISTS (SELECT 1 FROM issue_labels il JOIN labels lb ON lb.id = il.label_id WHERE il.issue_id = i.id AND (lb.id = ? OR lb.name = ? OR (velo_fold(lb.name) = velo_fold(?) AND NOT EXISTS (SELECT 1 FROM labels x WHERE x.project_id = lb.project_id AND x.name = ?))))`
+
+// setLabels adds labels, by ID or by name ignoring case (Unicode included,
+// an exact name first), to an issue. Any reference that is not a label of the
+// project fails the whole call, so the caller's transaction writes nothing.
 func setLabels(tx *sql.Tx, projectID, issueID string, refs []string) error {
 	var unknown []string
 	for _, ref := range refs {
 		var id string
+		r := strings.TrimSpace(ref)
 		err := tx.QueryRow(
-			`SELECT id FROM labels WHERE project_id = ? AND (id = ? OR name = ? COLLATE NOCASE)`,
-			projectID, ref, ref,
+			`SELECT id FROM labels WHERE project_id = ? AND (id = ? OR velo_fold(name) = velo_fold(?))
+			 ORDER BY id = ? DESC, name = ? DESC, name LIMIT 1`,
+			projectID, r, r, r, r,
 		).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			if !slices.Contains(unknown, strconv.Quote(ref)) {

@@ -248,14 +248,36 @@ func (s *Store) CreateLabel(projectID, name, color string) (*Label, error) {
 		color = defaultLabelColor
 	}
 	l := &Label{ID: newID(), ProjectID: projectID, Name: name, Color: color}
-	_, err := s.db.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`, l.ID, l.ProjectID, l.Name, l.Color)
+	tx, err := s.db.Begin()
 	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// SQLite's NOCASE folds ASCII only, so "lỗi" and "LỖI" are compared here.
+	rows, err := tx.Query(`SELECT name FROM labels WHERE project_id = ?`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			return nil, err
+		}
+		if foldKey(other) == foldKey(name) {
+			return nil, fmt.Errorf("%w: label %q already exists", ErrConflict, other)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`, l.ID, l.ProjectID, l.Name, l.Color); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return nil, fmt.Errorf("%w: label already exists", ErrConflict)
+			return nil, fmt.Errorf("%w: label %q already exists", ErrConflict, name)
 		}
 		return nil, err
 	}
-	return l, nil
+	return l, tx.Commit()
 }
 
 func (s *Store) DeleteLabel(id string) error {

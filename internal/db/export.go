@@ -128,8 +128,8 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 	}
 	// Check labels and states before creating anything: import is not one
 	// transaction, and CreateIssue refuses unknown ones. Names match with
-	// foldKey, so "LỖI" finds "lỗi"; CreateIssue's own SQLite NOCASE match
-	// folds ASCII only, so issues get label and state IDs below.
+	// foldKey, so "LỖI" finds "lỗi"; CreateIssue's state match is SQLite
+	// NOCASE, which folds ASCII only, so issues get label and state IDs below.
 	//
 	// A bundle with a labels list (even an empty one, as export writes for a
 	// project without labels) gives the project exactly those labels; of two

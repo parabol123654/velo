@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,8 +14,22 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
+
+// velo_fold(x) is foldKey in SQL, for matching names ignoring case with
+// Unicode included; COLLATE NOCASE folds ASCII only.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("velo_fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		switch v := args[0].(type) {
+		case string:
+			return foldKey(v), nil
+		case []byte:
+			return foldKey(string(v)), nil
+		}
+		return nil, nil
+	})
+}
 
 var (
 	ErrNotFound     = errors.New("not found")
