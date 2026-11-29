@@ -273,7 +273,7 @@ func (s *Store) CreateLabel(projectID, name, color string) (*Label, error) {
 	}
 	if _, err := tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`, l.ID, l.ProjectID, l.Name, l.Color); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return nil, fmt.Errorf("%w: label already exists", ErrConflict)
+			return nil, fmt.Errorf("%w: label %q already exists", ErrConflict, name)
 		}
 		return nil, err
 	}
