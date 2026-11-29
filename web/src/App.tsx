@@ -349,6 +349,8 @@ export function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
+      // Enter on a focused button or link belongs to that control.
+      const onControl = target && (target.tagName === 'BUTTON' || target.tagName === 'A');
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -372,7 +374,7 @@ export function App() {
       } else if (e.key === 'k' && filteredIssues.length > 0) {
         e.preventDefault();
         setFocusedIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Enter' && filteredIssues[focusedIdx]) {
+      } else if (e.key === 'Enter' && !onControl && filteredIssues[focusedIdx]) {
         e.preventDefault();
         setSelectedIssueRef(filteredIssues[focusedIdx].identifier);
       }
