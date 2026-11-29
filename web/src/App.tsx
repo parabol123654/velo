@@ -10,6 +10,7 @@ import {
   Settings,
   Sun,
   Moon,
+  Monitor,
   LogOut,
   MessageSquare,
   GitBranch,
@@ -41,6 +42,7 @@ import { MarkdownEditor } from './components/Markdown';
 import { SettingsModal } from './components/SettingsModal';
 import { applyEvent, LiveEvent } from './live';
 import { dropPosition } from './board';
+import { applyTheme, loadTheme, saveTheme, systemQuery, Theme } from './theme';
 
 type ViewMode = 'board' | 'list' | 'backlog' | 'cycles';
 
@@ -48,7 +50,7 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [hasUsers, setHasUsers] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [dark, setDark] = useState(() => !document.documentElement.classList.contains('light'));
+  const [theme, setTheme] = useState<Theme>(loadTheme);
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeKey, setActiveKey] = useState<string>('');
@@ -103,8 +105,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-  }, [dark]);
+    applyTheme(theme);
+    saveTheme(theme);
+    if (theme !== 'system' || typeof window.matchMedia !== 'function') return;
+    // System: follow the OS when it switches while the page is open.
+    const mq = window.matchMedia(systemQuery);
+    const follow = () => applyTheme('system');
+    mq.addEventListener?.('change', follow);
+    return () => mq.removeEventListener?.('change', follow);
+  }, [theme]);
 
   useEffect(() => {
     api
@@ -642,13 +651,28 @@ export function App() {
           <div className="flex items-center justify-between px-2.5 pt-1 text-xs text-zinc-500">
             <span className="truncate font-medium text-zinc-700 dark:text-zinc-300">{user.name}</span>
             <div className="flex items-center gap-1">
-              <button
-                onClick={() => setDark((d) => !d)}
-                title="Toggle theme"
-                className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              </button>
+              {(
+                [
+                  ['system', Monitor, 'System theme'],
+                  ['light', Sun, 'Light theme'],
+                  ['dark', Moon, 'Dark theme'],
+                ] as const
+              ).map(([t, Icon, label]) => (
+                <button
+                  key={t}
+                  onClick={() => setTheme(t)}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={theme === t}
+                  className={`p-1 rounded cursor-pointer ${
+                    theme === t
+                      ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                      : 'hover:bg-zinc-200 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              ))}
               <button
                 onClick={() => void api.logout().then(() => setUser(null))}
                 title="Sign out"
@@ -1215,7 +1239,7 @@ export function App() {
           setNewIssueOpen(true);
         }}
         onChangeView={setView}
-        onToggleTheme={() => setDark((d) => !d)}
+        onToggleTheme={() => setTheme((t) => (t === 'system' ? 'light' : t === 'light' ? 'dark' : 'system'))}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 

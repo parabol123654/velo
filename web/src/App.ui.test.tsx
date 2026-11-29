@@ -215,3 +215,37 @@ describe('query filter', () => {
     );
   });
 });
+
+// The sidebar's System / Light / Dark buttons set the page theme and keep it
+// for the next visit; System follows the OS.
+describe('theme', () => {
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
+  });
+
+  it('switches between System, Light and Dark and remembers the choice', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q === '(prefers-color-scheme: dark)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    await renderBoard();
+    const html = document.documentElement;
+    expect(screen.getByRole('button', { name: 'System theme' }).getAttribute('aria-pressed')).toBe('true');
+    expect(html.classList.contains('dark')).toBe(true); // the OS is dark
+
+    await userEvent.click(screen.getByRole('button', { name: 'Light theme' }));
+    expect(html.classList.contains('dark')).toBe(false);
+    expect(localStorage.getItem('velo-theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Light theme' }).getAttribute('aria-pressed')).toBe('true');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dark theme' }));
+    expect(html.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('velo-theme')).toBe('dark');
+
+    cleanup();
+    await renderBoard();
+    expect(screen.getByRole('button', { name: 'Dark theme' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
