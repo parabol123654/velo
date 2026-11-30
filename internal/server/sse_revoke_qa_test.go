@@ -425,3 +425,131 @@ func TestQARevokeStreamSubscribedAfterRevocation(t *testing.T) {
 		t.Fatalf("a stream subscribed after its token was deleted stayed %s (status %d); want an immediate 401", took, code)
 	}
 }
+
+// qaRaceRevoke keeps reconnecting streams with each header while revoke
+// runs. After revoke returns and every loop has seen a non-200, no stream
+// opened with those headers may still be open.
+func qaRaceRevoke(t *testing.T, ts *httptest.Server, headers []http.Header, revoke func()) {
+	t.Helper()
+	var mu sync.Mutex
+	var streams []*bufio.Reader
+	var revoked atomic.Bool
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, h := range headers {
+		for g := 0; g < 4; g++ {
+			wg.Add(1)
+			go func(h http.Header) {
+				defer wg.Done()
+				for {
+					req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/events", nil)
+					req.Header = h.Clone()
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						return
+					}
+					if resp.StatusCode != 200 {
+						resp.Body.Close()
+						if revoked.Load() {
+							return
+						}
+						continue
+					}
+					rd := bufio.NewReader(resp.Body)
+					rd.ReadString('\n')
+					mu.Lock()
+					streams = append(streams, rd)
+					mu.Unlock()
+				}
+			}(h)
+		}
+	}
+	time.Sleep(150 * time.Millisecond)
+	revoke()
+	revoked.Store(true)
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	var still atomic.Int32
+	var ends sync.WaitGroup
+	for _, rd := range streams {
+		ends.Add(1)
+		go func(rd *bufio.Reader) {
+			defer ends.Done()
+			if !streamEnds(rd) {
+				still.Add(1)
+			}
+		}(rd)
+	}
+	ends.Wait()
+	if n := still.Load(); n != 0 {
+		t.Fatalf("%d of %d streams opened with a revoked credential are still open", n, len(streams))
+	}
+	if len(streams) == 0 {
+		t.Fatal("no stream was opened before the revocation; the race was not exercised")
+	}
+}
+
+func TestQARevokeRaceSessionPaths(t *testing.T) {
+	t.Run("password change", func(t *testing.T) {
+		e := qaRevokeSetup(t)
+		s2 := qaLogin(t, e.ts, "admin@velo.dev", "password123")
+		qaRaceRevoke(t, e.ts, []http.Header{cookieHdr(s2), bearer(s2)}, func() {
+			if code, b := call(t, "POST", e.ts.URL+"/api/auth/password", e.admin, `{"current_password":"password123","new_password":"password456"}`); code != 200 {
+				t.Errorf("change password: %d %s", code, b)
+			}
+		})
+		if qaEventsStatus(t, e.ts, cookieHdr(e.admin)) != 200 {
+			t.Fatal("the kept session can no longer stream")
+		}
+	})
+	t.Run("cookie logout", func(t *testing.T) {
+		e := qaRevokeSetup(t)
+		s2 := qaLogin(t, e.ts, "admin@velo.dev", "password123")
+		qaRaceRevoke(t, e.ts, []http.Header{cookieHdr(s2), bearer(s2)}, func() {
+			req, _ := http.NewRequest("POST", e.ts.URL+"/api/auth/logout", nil)
+			req.Header = cookieHdr(s2)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil || resp.StatusCode != 200 {
+				t.Errorf("logout: %v %v", err, resp)
+				return
+			}
+			resp.Body.Close()
+		})
+		if qaEventsStatus(t, e.ts, bearer(e.admin)) != 200 {
+			t.Fatal("another session can no longer stream")
+		}
+	})
+}
+
+func TestQARevokeRaceUserPaths(t *testing.T) {
+	for _, path := range []string{"disable", "delete", "reset"} {
+		t.Run(path, func(t *testing.T) {
+			e := qaRevokeSetup(t)
+			tok, _ := qaMkToken(t, e.ts, e.dev, `{"name":"d"}`)
+			hs := []http.Header{cookieHdr(e.dev), bearer(e.dev), bearer(tok)}
+			if path == "reset" {
+				hs = hs[:2] // a reset keeps API tokens valid
+			}
+			qaRaceRevoke(t, e.ts, hs, func() {
+				var code int
+				var b string
+				switch path {
+				case "disable":
+					code, b = call(t, "PATCH", e.ts.URL+"/api/users/"+e.devID, e.admin, `{"disabled":true}`)
+				case "delete":
+					code, b = call(t, "DELETE", e.ts.URL+"/api/users/"+e.devID, e.admin, "")
+				case "reset":
+					code, b = call(t, "POST", e.ts.URL+"/api/users/"+e.devID+"/password", e.admin, `{"password":"newpass123"}`)
+				}
+				if code != 200 {
+					t.Errorf("%s: %d %s", path, code, b)
+				}
+			})
+			if qaEventsStatus(t, e.ts, bearer(e.admin)) != 200 {
+				t.Fatal("the admin can no longer stream")
+			}
+		})
+	}
+}
