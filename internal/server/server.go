@@ -873,9 +873,12 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	var prio *int
 	if pStr := qv.Get("priority"); pStr != "" {
-		if p, err := strconv.Atoi(pStr); err == nil {
-			prio = &p
+		p, err := strconv.Atoi(pStr)
+		if err != nil || p < 0 || p > 4 {
+			writeErr(w, fmt.Errorf("%w: priority must be 0 to 4, got %q", db.ErrValidation, pStr))
+			return
 		}
+		prio = &p
 	}
 	limit, _ := strconv.Atoi(qv.Get("limit"))
 	f := db.IssueFilter{
