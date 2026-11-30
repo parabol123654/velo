@@ -328,6 +328,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  checkItem: (ref: string, target: { item: string; checked: boolean } | { index: number; checked: boolean }) =>
+    req<Issue>(`/api/issues/${encodeURIComponent(ref)}/checklist`, {
+      method: 'POST',
+      body: JSON.stringify(target),
+    }),
   linkIssues: (ref: string, kind: LinkKind, target: string) =>
     req<Issue>(`/api/issues/${encodeURIComponent(ref)}/links`, {
       method: 'POST',

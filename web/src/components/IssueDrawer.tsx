@@ -15,7 +15,7 @@ import {
   WorkflowState,
 } from '../api';
 import { LiveEvent, touchesIssue } from '../live';
-import { MarkdownEditor, MarkdownView } from './Markdown';
+import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
 
 export function IssueDrawer({
   issueRef,
@@ -93,6 +93,15 @@ export function IssueDrawer({
   const patchField = async (patch: Record<string, unknown>) => {
     const updated = await api.updateIssue(issue.identifier, patch);
     setIssue(updated);
+    const d = await api.getIssueDetail(updated.identifier);
+    setActivities(d.activities);
+  };
+
+  // The server flips the item on its own copy, so a concurrent edit is kept.
+  const checkItem = async (target: ChecklistTarget) => {
+    const updated = await api.checkItem(issue.identifier, target);
+    setIssue(updated);
+    setDescDraft(updated.description);
     const d = await api.getIssueDetail(updated.identifier);
     setActivities(d.activities);
   };
@@ -367,10 +376,7 @@ export function IssueDrawer({
               <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/40 dark:bg-zinc-900/30">
                 <MarkdownView
                   content={issue.description}
-                  onToggleChecklist={(nextMd) => {
-                    setDescDraft(nextMd);
-                    void patchField({ description: nextMd });
-                  }}
+                  onToggleChecklist={(_, target) => void checkItem(target)}
                 />
               </div>
             )}

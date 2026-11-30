@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MarkdownView, toggleChecklistLine } from './Markdown';
+import { MarkdownView, checklistTarget, toggleChecklistLine } from './Markdown';
 
 describe('toggleChecklistLine', () => {
   const doc = 'Intro\n- [ ] write spec\n  * [x] nested done\n- not a task';
@@ -20,6 +20,28 @@ describe('toggleChecklistLine', () => {
 
   it('does nothing on a line that is not a task', () => {
     expect(toggleChecklistLine(doc, 3, false)).toBe(doc);
+  });
+});
+
+// The drawer sends this to POST /api/issues/{ref}/checklist, so the server
+// flips the item on its own copy of the description (no lost edits).
+describe('checklistTarget', () => {
+  it('names the item by its text when the text is unique', () => {
+    expect(checklistTarget('- [ ] write spec\n- [x] deploy', 1, true)).toEqual({ item: 'deploy', checked: false });
+    expect(checklistTarget('- [ ] write spec\n- [x] deploy', 0, false)).toEqual({ item: 'write spec', checked: true });
+  });
+
+  it('uses the 1-based index when the text repeats (ignoring case)', () => {
+    expect(checklistTarget('- [ ] test\n- [ ] Test', 1, false)).toEqual({ index: 2, checked: true });
+  });
+
+  it('uses the index when the item has no text', () => {
+    expect(checklistTarget('- [ ] a\n- [ ]', 1, false)).toEqual({ index: 2, checked: true });
+  });
+
+  it('counts items as the server does: not inside code fences', () => {
+    const doc = '```\n- [ ] x\n```\n- [ ] x\n- [ ] x';
+    expect(checklistTarget(doc, 4, false)).toEqual({ index: 2, checked: true });
   });
 });
 

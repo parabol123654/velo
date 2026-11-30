@@ -54,6 +54,8 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     const cur = issues.find((i) => i.identifier === m[1])!;
     return json(200, { ...cur, ...(body as object) });
   }
+  const cm = path.match(/^\/api\/issues\/(DEV-\d+)\/checklist$/);
+  if (cm && method === 'POST') return json(200, issues.find((i) => i.identifier === cm[1])!);
   if (m && url.searchParams.get('detail')) {
     const cur = issues.find((i) => i.identifier === m[1])!;
     return json(200, { issue: cur, comments: [], activities: [] });
@@ -182,6 +184,24 @@ describe('keyboard shortcuts', () => {
     await renderBoard();
     await userEvent.type(screen.getByLabelText('Filter issues'), 'c');
     expect(screen.queryByPlaceholderText('Issue title...')).toBeNull();
+  });
+});
+
+// Ticking a checklist item must not send the whole description back: an edit
+// made meanwhile by someone else (an agent through the CLI) would be lost.
+describe('issue drawer checklist', () => {
+  it('ticks an item through the checklist endpoint, not a description PATCH', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] write tests\n- [ ] deploy' };
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}'); // the second issue
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'deploy' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.url === '/api/issues/DEV-2/checklist')?.body).toEqual({
+        item: 'deploy',
+        checked: true,
+      })
+    );
+    expect(patches()).toEqual([]);
   });
 });
 

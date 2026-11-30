@@ -73,12 +73,39 @@ export function toggleChecklistLine(content: string, lineIdx: number, currentlyC
   return lines.join('\n');
 }
 
+// ChecklistTarget is the body of POST /api/issues/{ref}/checklist for one task line.
+export type ChecklistTarget = { item: string; checked: boolean } | { index: number; checked: boolean };
+
+// checklistTarget names the task on lineIdx for the server: by its text when
+// that is unique, else by its 1-based index, counted with the server's rule
+// (internal/db/checklist.go: task lines outside code fences).
+export function checklistTarget(content: string, lineIdx: number, currentlyChecked: boolean): ChecklistTarget {
+  const checked = !currentlyChecked;
+  const texts: string[] = [];
+  let index = 0;
+  let inFence = false;
+  content.split('\n').forEach((ln, i) => {
+    if (ln.trim().startsWith('```')) {
+      inFence = !inFence;
+      return;
+    }
+    const m = inFence ? null : ln.match(/^(\s*[-*]\s+)\[([ xX])\](.*)$/);
+    if (!m) return;
+    texts.push(m[3].trim().toLowerCase());
+    if (i === lineIdx) index = texts.length;
+  });
+  const text = content.split('\n')[lineIdx]?.match(/^\s*[-*]\s+\[[ xX]\](.*)$/)?.[1].trim() ?? '';
+  const unique = text !== '' && texts.filter((t) => t === text.toLowerCase()).length === 1;
+  return unique ? { item: text, checked } : { index, checked };
+}
+
 export function MarkdownView({
   content,
   onToggleChecklist,
 }: {
   content: string;
-  onToggleChecklist?: (nextContent: string) => void;
+  // nextContent is the whole text with the line flipped; target names the task for the server.
+  onToggleChecklist?: (nextContent: string, target: ChecklistTarget) => void;
 }) {
   if (!content.trim()) {
     return <p className="text-sm text-zinc-400 dark:text-zinc-500 italic">No description provided.</p>;
@@ -89,7 +116,10 @@ export function MarkdownView({
   let i = 0;
 
   const toggleLine = (lineIdx: number, currentlyChecked: boolean) => {
-    onToggleChecklist?.(toggleChecklistLine(content, lineIdx, currentlyChecked));
+    onToggleChecklist?.(
+      toggleChecklistLine(content, lineIdx, currentlyChecked),
+      checklistTarget(content, lineIdx, currentlyChecked)
+    );
   };
 
   while (i < lines.length) {
