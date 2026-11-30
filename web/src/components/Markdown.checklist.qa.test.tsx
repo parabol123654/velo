@@ -65,7 +65,7 @@ describe('checklistTarget QA', () => {
   it('every rendered checkbox gets a usable target (index >= 1 or text)', () => {
     // JavaScript's \s matches a no-break space, Go's does not: the renderer
     // shows a box the server does not count as an item.
-    for (const t of targetsOf(' - [ ] nbsp indented\n- [ ] nbsp after dash')) {
+    for (const t of targetsOf('\u00a0- [ ] nbsp indented\n-\u00a0[ ] nbsp after dash')) {
       expect(t.index >= 1 && t.expect !== '').toBe(true);
     }
   });
@@ -74,5 +74,15 @@ describe('checklistTarget QA', () => {
     // Go: strings.ToLower("İ") == "i"; JS: "İ".toLowerCase() == "i̇". A pick
     // by text would make the server answer "matches several items".
     expect(checklistTarget('- [ ] İ\n- [ ] i', 0, false)).toEqual({ index: 1, expect: 'İ', checked: true });
+  });
+});
+
+describe('checklistTarget QA 2: expect is trimmed like Go', () => {
+  // JavaScript's trim() removes U+FEFF, Go's strings.TrimSpace does not. The
+  // server compares expect with its item text "\ufeffx", so sending "x" gives
+  // a 400 every time and the box can never be ticked. (U+0085, trimmed by Go
+  // only, is harmless: the server trims expect as well.)
+  it('U+FEFF at the start is kept', () => {
+    expect(checklistTarget('- [ ] \ufeffx', 0, false).expect).toBe('\ufeffx');
   });
 });

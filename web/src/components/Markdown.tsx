@@ -83,6 +83,13 @@ export type ChecklistTarget = { index: number; expect: string; checked: boolean 
 // spaces, and [^\n] is Go's ., which unlike JavaScript's matches \r.
 const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[([ xX])\]([^\n]*)$/;
 
+// goTrimSpace trims what Go's strings.TrimSpace trims (unicode.IsSpace): unlike
+// String.prototype.trim it keeps U+FEFF and removes U+0085, so expect matches
+// the server's item text.
+const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const goTrimRe = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
+export const goTrimSpace = (s: string) => s.replace(goTrimRe, '');
+
 // checklistTarget names the task on lineIdx, counting task lines outside code
 // fences as the server does.
 export function checklistTarget(content: string, lineIdx: number, currentlyChecked: boolean): ChecklistTarget {
@@ -98,7 +105,7 @@ export function checklistTarget(content: string, lineIdx: number, currentlyCheck
     const m = inFence ? null : ln.match(serverTaskRe);
     if (!m) return;
     count++;
-    if (i === lineIdx) [index, expect] = [count, m[2].trim()];
+    if (i === lineIdx) [index, expect] = [count, goTrimSpace(m[2])];
   });
   return { index, expect, checked: !currentlyChecked };
 }

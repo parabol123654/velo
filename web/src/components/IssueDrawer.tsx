@@ -54,6 +54,8 @@ export function IssueDrawer({
   const [checklistError, setChecklistError] = useState('');
   const openRef = useRef(issueRef); // the issue open now, for replies that arrive late
   openRef.current = issueRef;
+  const editingDescRef = useRef(editingDesc); // read by replies that arrive late
+  editingDescRef.current = editingDesc;
   const [commentDraft, setCommentDraft] = useState('');
 
   const loadDetail = async (ref: string) => {
@@ -64,7 +66,7 @@ export function IssueDrawer({
     setComments(d.comments);
     setActivities(d.activities);
     setTitleDraft(d.issue.title);
-    setDescDraft(d.issue.description);
+    if (!editingDescRef.current) setDescDraft(d.issue.description);
   };
 
   useEffect(() => {
@@ -81,16 +83,20 @@ export function IssueDrawer({
   // Someone else changed this issue: refresh, but keep any text being edited here.
   useEffect(() => {
     if (!lastEvent || !issue || !touchesIssue(lastEvent, issue.id)) return;
+    // The drawer still shows the previous issue while the next one loads.
+    if (issue.identifier.toLowerCase() !== (issueRef ?? '').toLowerCase()) return;
     if (lastEvent.type === 'issue.deleted') {
       onClose();
       return;
     }
+    const open = openRef.current;
     void api.getIssueDetail(issue.identifier).then((d) => {
+      if (openRef.current !== open) return; // another issue was opened meanwhile
       setIssue(d.issue);
       setComments(d.comments);
       setActivities(d.activities);
       if (!editingTitle) setTitleDraft(d.issue.title);
-      if (!editingDesc) setDescDraft(d.issue.description);
+      if (!editingDescRef.current) setDescDraft(d.issue.description);
     });
   }, [lastEvent]); // only a new event should trigger a refresh
 
@@ -114,7 +120,7 @@ export function IssueDrawer({
       if (openRef.current !== ref) return;
       setChecklistError('');
       setIssue(updated);
-      setDescDraft(updated.description);
+      if (!editingDescRef.current) setDescDraft(updated.description); // keep what is being typed
       const d = await api.getIssueDetail(updated.identifier);
       if (openRef.current === ref) setActivities(d.activities);
     } catch (err) {

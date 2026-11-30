@@ -469,3 +469,79 @@ describe('issue drawer checklist QA', () => {
     expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
   });
 });
+
+// QA round 2: the {index, expect} design and the late-reply guard.
+describe('issue drawer checklist QA 2', () => {
+  it('a slow tick reply does not overwrite Markdown the user started typing meanwhile', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://velo.test');
+        if (url.pathname === '/api/issues/DEV-2/checklist') {
+          calls.push({ method: 'POST', url: url.pathname });
+          await gate;
+          return json(200, { ...issues[1], description: '- [x] deploy' });
+        }
+        return fakeFetch(input, init);
+      })
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'deploy' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Markdown' }));
+    const box = screen.getByDisplayValue('- [ ] deploy') as HTMLTextAreaElement;
+    await userEvent.type(box, '\nnew line');
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    // The SSE refresh keeps a draft being edited (!editingDesc); the tick reply should too.
+    expect(box.value).toContain('new line');
+  });
+
+  it('a live event for the previous issue does not pull it back after switching', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    issues[2] = { ...issues[2], description: '- [ ] charlie task' };
+    let es: { onmessage: ((e: MessageEvent) => void) | null } | null = null;
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        onmessage: ((e: MessageEvent) => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor() {
+          es = this; // eslint-disable-line @typescript-eslint/no-this-alias
+        }
+        addEventListener() {}
+        close() {}
+      }
+    );
+    let releaseDev3: () => void = () => {};
+    const gateDev3 = new Promise<void>((r) => (releaseDev3 = r));
+    let releaseDev2: () => void = () => {};
+    const gateDev2 = new Promise<void>((r) => (releaseDev2 = r));
+    let dev2Loads = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://velo.test');
+        if (url.pathname === '/api/issues/DEV-3' && url.searchParams.get('detail')) await gateDev3;
+        if (url.pathname === '/api/issues/DEV-2' && url.searchParams.get('detail') && ++dev2Loads > 1) await gateDev2;
+        return fakeFetch(input, init);
+      })
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    await screen.findByRole('checkbox', { name: 'deploy' });
+    fireEvent.click(card('Charlie')); // DEV-3 detail still loading
+    // The tick made before switching comes back as a live event for DEV-2.
+    es!.onmessage!({ data: JSON.stringify({ type: 'issue.updated', project_id: 'p1', payload: issues[1] }) } as MessageEvent);
+    await new Promise((r) => setTimeout(r, 50));
+    releaseDev3();
+    await screen.findByRole('checkbox', { name: 'charlie task' });
+    releaseDev2();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByRole('checkbox', { name: 'deploy' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
+  });
+});
