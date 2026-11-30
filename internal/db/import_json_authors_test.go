@@ -96,6 +96,22 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 		}
 	}
 
+	// Another user imports the copy: Linh's comment already names her, so it
+	// gets no second line; Admin's comment now names Admin.
+	b3, err := st.ExportProjectJSON("DST")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b3.Project.Key, b3.Project.Name = "BYLINH", "By Linh"
+	if _, err := st.ImportProjectJSON(linh.ID, b3); err != nil {
+		t.Fatalf("import as Linh: %v", err)
+	}
+	bl, _ := st.GetIssue("BYLINH-1")
+	blc, _ := st.ListComments(bl.ID)
+	if len(blc) != 2 || blc[0].Body != "**Linh (Trần)** · 2024-03-02\n\nfrom Linh" || blc[1].Body != "**Admin** · 2024-03-02\n\nfrom Admin" {
+		t.Fatalf("imported by another user: %+v", blc)
+	}
+
 	// A hand-written bundle: an updated_at before created_at is not an
 	// edit, and an author name cannot break out of the bold first line.
 	at := time.Date(2024, 3, 2, 10, 0, 0, 0, time.UTC)
@@ -132,7 +148,8 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 	b, _ = st.ExportProjectJSON("SRC")
 	b.Project.Key = "BAD"
 	b.Issues[0].Comments[0].UpdatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := st.ImportProjectJSON(admin.ID, b); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "comment 1 on SRC-1 has updated_at") {
+	b.Issues[0].Comments[0].CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) // both bad: created_at is named first
+	if _, err := st.ImportProjectJSON(admin.ID, b); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "comment 1 on SRC-1 has created_at") {
 		t.Fatalf("comment updated_at after 9999: want a validation error naming it, got %v", err)
 	}
 	if _, err := st.GetProject("BAD"); err == nil {

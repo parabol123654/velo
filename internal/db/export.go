@@ -143,9 +143,12 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			if strings.TrimSpace(cm.Body) == "" {
 				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
 			}
-			for field, at := range map[string]time.Time{"created_at": cm.CreatedAt, "updated_at": cm.UpdatedAt} {
-				if !at.IsZero() && !storableTime(at) {
-					return nil, fmt.Errorf("%w: comment %d on %s has %s outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier, field)
+			for _, f := range []struct {
+				name string
+				at   time.Time
+			}{{"created_at", cm.CreatedAt}, {"updated_at", cm.UpdatedAt}} {
+				if !f.at.IsZero() && !storableTime(f.at) {
+					return nil, fmt.Errorf("%w: comment %d on %s has %s outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier, f.name)
 				}
 			}
 		}

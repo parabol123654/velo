@@ -556,6 +556,8 @@ func plainName(s string) string { return plainNamer.Replace(s) }
 
 // authorLineRe matches a body that already starts with an authorLine and a
 // date, so a JSON round trip of an imported comment does not add another.
+// A line without a date (the source gave none) is not recognised: matching
+// that too would catch ordinary comments that open with a bold paragraph.
 var authorLineRe = regexp.MustCompile(`^\*\*[^*\n]+\*\* · \d{4}-\d{2}-\d{2}\n\n`)
 
 // authorLine is an imported comment's first line: its author, made plain,
