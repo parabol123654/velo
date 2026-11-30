@@ -3,6 +3,8 @@ package db
 import (
 	"errors"
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Login runs bcrypt whether or not the email has an enabled account, so its
@@ -31,5 +33,16 @@ func TestLoginComparesAHashForUnknownAndDisabledEmails(t *testing.T) {
 	}
 	if _, err := st.AuthenticatePassword("admin@velo.local", "secret123"); err != nil {
 		t.Fatalf("right password: %v", err)
+	}
+}
+
+// The dummy hash must cost what a real one costs and be a well-formed hash,
+// or the comparison would fail fast and give the timing away again.
+func TestDummyHashCostsLikeARealOne(t *testing.T) {
+	if cost, err := bcrypt.Cost(dummyHash); err != nil || cost != bcrypt.DefaultCost {
+		t.Fatalf("dummy hash cost %d (%v), want %d", cost, err, bcrypt.DefaultCost)
+	}
+	if err := bcrypt.CompareHashAndPassword(dummyHash, []byte("x")); !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		t.Fatalf("comparing with the dummy hash: %v, want a mismatch after the full check", err)
 	}
 }
