@@ -618,8 +618,9 @@ func (im *importer) addComments(it ImportIssue) error {
 			body = header + "\n\n" + body
 		}
 		cid := newID()
+		// updated_at = created_at: an imported comment is not an edited one.
 		if _, err := im.tx.Exec(`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			cid, iss.ID, im.actorID, body, im.s.via, created, now); err != nil {
+			cid, iss.ID, im.actorID, body, im.s.via, created, created); err != nil {
 			return err
 		}
 		if _, err := im.tx.Exec(`INSERT INTO import_refs (project_id, source, external_id, comment_id, created_at) VALUES (?, ?, ?, ?, ?)`,
