@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,7 +52,7 @@ func streamEnds(rd *bufio.Reader) bool {
 	}()
 	select {
 	case err := <-done:
-		return err == io.EOF || err != nil
+		return err != nil
 	case <-time.After(time.Second):
 		return false
 	}

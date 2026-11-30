@@ -462,21 +462,24 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handleChangePassword changes the caller's own password and signs out their
-// other sessions, keeping the one used for this request.
-// requestSession is the session token the request was made with: the
-// cookie, or a "vs_" bearer token (which wins), or "".
+// requestSession is the session token the request was authenticated with,
+// read as authenticateRequest reads it: a bearer header wins (a "vs_" token
+// is a session, anything else an API token, so ""), else the cookie.
 func requestSession(r *http.Request) string {
-	raw := ""
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		if tok := strings.TrimSpace(auth[7:]); strings.HasPrefix(tok, "vs_") {
+			return tok
+		}
+		return ""
+	}
 	if c, err := r.Cookie(sessionCookieName); err == nil {
-		raw = c.Value
+		return c.Value
 	}
-	if auth := r.Header.Get("Authorization"); len(auth) > 7 && strings.HasPrefix(strings.TrimSpace(auth[7:]), "vs_") {
-		raw = strings.TrimSpace(auth[7:])
-	}
-	return raw
+	return ""
 }
 
+// handleChangePassword changes the caller's own password and signs out their
+// other sessions, keeping the one used for this request.
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CurrentPassword string `json:"current_password"`
