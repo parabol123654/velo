@@ -96,8 +96,9 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 		}
 	}
 
-	// Another user imports the copy: Linh's comment already names her, so it
-	// gets no second line; Admin's comment now names Admin.
+	// Another user imports the copy, whose comments are stored as Admin's: a
+	// line naming Linh is not trusted on an Admin comment (anyone could type
+	// it), so Admin is named above it; Admin's own comment now names Admin.
 	b3, err := st.ExportProjectJSON("DST")
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +109,7 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 	}
 	bl, _ := st.GetIssue("BYLINH-1")
 	blc, _ := st.ListComments(bl.ID)
-	if len(blc) != 2 || blc[0].Body != "**Linh (Trần)** · 2024-03-02\n\nfrom Linh" || blc[1].Body != "**Admin** · 2024-03-02\n\nfrom Admin" {
+	if len(blc) != 2 || blc[0].Body != "**Admin** · 2024-03-02\n\n**Linh (Trần)** · 2024-03-02\n\nfrom Linh" || blc[1].Body != "**Admin** · 2024-03-02\n\nfrom Admin" {
 		t.Fatalf("imported by another user: %+v", blc)
 	}
 

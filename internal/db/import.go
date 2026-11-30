@@ -554,16 +554,25 @@ var plainNamer = strings.NewReplacer("[", "(", "]", ")", "*", "", "`", "'", "\n"
 // plainName keeps a name from another tracker from turning into Markdown.
 func plainName(s string) string { return plainNamer.Replace(s) }
 
-// authorLineRe matches a body that already starts with an authorLine and a
-// date, so a JSON round trip of an imported comment does not add another.
-// A line without a date (the source gave none) is not recognised: matching
-// that too would catch ordinary comments that open with a bold paragraph.
-var authorLineRe = regexp.MustCompile(`^\*\*[^*\n]+\*\* · \d{4}-\d{2}-\d{2}\n\n`)
+// authorLineRe matches a first line authorLine wrote with a date.
+var authorLineRe = regexp.MustCompile(`^\*\*([^*\n]+)\*\* · \d{4}-\d{2}-\d{2}\n\n`)
+
+// startsWithAuthorLine reports whether body already starts with an author
+// line naming author, as an earlier import of the same comment wrote it.
+func startsWithAuthorLine(body, author string) bool {
+	m := authorLineRe.FindStringSubmatch(body)
+	return m != nil && m[1] == strings.TrimSpace(plainName(author))
+}
 
 // authorLine is an imported comment's first line: its author, made plain,
-// and the date it was written (in its own zone, not UTC) when known.
+// and the date it was written (in its own zone, not UTC) when known. It is
+// empty when nothing of the name is left to show.
 func authorLine(author string, at time.Time) string {
-	line := "**" + plainName(author) + "**"
+	name := strings.TrimSpace(plainName(author))
+	if name == "" {
+		return ""
+	}
+	line := "**" + name + "**"
 	if !at.IsZero() {
 		line += " · " + at.Format("2006-01-02")
 	}
@@ -639,8 +648,8 @@ func (im *importer) addComments(it ImportIssue) error {
 			created = c.CreatedAt.UTC()
 		}
 		body := strings.TrimSpace(c.Body)
-		if a := strings.TrimSpace(c.Author); a != "" {
-			body = authorLine(a, c.CreatedAt) + "\n\n" + body
+		if line := authorLine(c.Author, c.CreatedAt); line != "" {
+			body = line + "\n\n" + body
 		}
 		cid := newID()
 		// updated_at = created_at: an imported comment is not an edited one.

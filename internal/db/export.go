@@ -418,11 +418,16 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 		for _, cm := range ei.Comments {
 			body := cm.Body
 			// A first line names the author, as the batch importer writes,
-			// unless the importing user wrote it (a round trip keeps the text)
-			// or an earlier import already put one there. Names are not
-			// unique, so a namesake's comment gets no line either.
-			if a := strings.TrimSpace(cm.Author); a != "" && a != actorName && !authorLineRe.MatchString(body) {
-				body = authorLine(a, cm.CreatedAt) + "\n\n" + strings.TrimSpace(body)
+			// unless the importing user wrote it, so a round trip keeps the
+			// text. A line already in the body counts only when it names the
+			// comment's own author (an imported copy); one naming someone
+			// else could be typed by anyone, so the real author is added
+			// above it. Names are not unique, so a namesake's comment gets no
+			// line.
+			if a := strings.TrimSpace(cm.Author); a != actorName && !startsWithAuthorLine(body, a) {
+				if line := authorLine(a, cm.CreatedAt); line != "" {
+					body = line + "\n\n" + strings.TrimSpace(body)
+				}
 			}
 			c, err := s.AddComment(actorID, iss.ID, body)
 			if err != nil {
