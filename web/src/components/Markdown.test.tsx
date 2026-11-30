@@ -39,6 +39,10 @@ describe('checklistTarget', () => {
     expect(checklistTarget('- [ ] a\n- [ ]', 1, false)).toEqual({ index: 2, checked: true });
   });
 
+  it('counts a line ending in \\r as a task, as the server does', () => {
+    expect(checklistTarget('- [ ] x\r\n- [ ] x', 1, false)).toEqual({ index: 2, checked: true });
+  });
+
   it('counts items as the server does: not inside code fences', () => {
     const doc = '```\n- [ ] x\n```\n- [ ] x\n- [ ] x';
     expect(checklistTarget(doc, 4, false)).toEqual({ index: 2, checked: true });

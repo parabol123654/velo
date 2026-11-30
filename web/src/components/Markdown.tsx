@@ -82,7 +82,7 @@ export type ChecklistTarget = { item: string; checked: boolean } | { index: numb
 // Go's \s, which unlike JavaScript's does not match Unicode spaces). An index
 // comes from this copy, so if lines were added above meanwhile it can name
 // another item; text, used whenever it is unique, does not have that problem.
-const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[[ xX]\](.*)$/;
+const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[[ xX]\]([^\n]*)$/; // [^\n]: Go's . also matches \r
 
 export function checklistTarget(content: string, lineIdx: number, currentlyChecked: boolean): ChecklistTarget {
   const checked = !currentlyChecked;

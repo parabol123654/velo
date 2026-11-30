@@ -70,6 +70,7 @@ export function IssueDrawer({
     }
     setEditingTitle(false);
     setEditingDesc(false);
+    setChecklistError('');
     void loadDetail(issueRef);
   }, [issueRef]);
 
