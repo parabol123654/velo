@@ -569,14 +569,15 @@ func (s *Store) UpdateUser(actorID, userID string, in UpdateUserInput) (*User, e
 	if actorID == userID {
 		return nil, fmt.Errorf("%w: you cannot change your own role or status", ErrValidation)
 	}
-	u, err := s.getUser(userID)
-	if err != nil {
+	if _, err := s.getUser(userID); err != nil {
 		return nil, err
 	}
 	if in.Role != nil && *in.Role != "admin" && *in.Role != "member" {
 		return nil, fmt.Errorf("%w: role must be admin or member", ErrValidation)
 	}
-	losesAdmin := u.Role == "admin" && ((in.Role != nil && *in.Role != "admin") || (in.Disabled != nil && *in.Disabled))
+	// From the request alone, not from u: u was read outside the transaction,
+	// and the user may have been made an admin since.
+	losesAdmin := (in.Role != nil && *in.Role != "admin") || (in.Disabled != nil && *in.Disabled)
 
 	tx, err := s.db.Begin()
 	if err != nil {
