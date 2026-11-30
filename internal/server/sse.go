@@ -50,7 +50,9 @@ func NewSSEHub() *SSEHub {
 
 // Subscribe registers a stream; projects limits it to those project IDs (nil: all).
 func (h *SSEHub) Subscribe(userID string, projects []string) (chan Event, func()) {
-	ch := make(chan Event, 32)
+	// Room for a burst from one request (a blocker refreshes every issue it
+	// blocks); a stream that still falls behind is closed by Broadcast.
+	ch := make(chan Event, 256)
 	h.mu.Lock()
 	h.clients[ch] = sseClient{userID: userID, projects: projects}
 	h.mu.Unlock()
@@ -92,7 +94,11 @@ func (h *SSEHub) Broadcast(eventType, projectID string, payload any) {
 		select {
 		case ch <- ev:
 		default:
-			// Drop if slow client buffer is full; client can re-sync.
+			// The client is too slow and would miss this event. End its
+			// stream instead: it reconnects, and the web UI reloads once on
+			// every reconnect, so nothing stays out of date.
+			delete(h.clients, ch)
+			close(ch)
 		}
 	}
 }

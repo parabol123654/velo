@@ -1,6 +1,7 @@
 package db
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -122,9 +123,30 @@ func (s *Store) ExportProjectMarkdown(projectRef string) (string, error) {
 	return sb.String(), nil
 }
 
-func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, error) {
+func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, err error) {
 	if b == nil || b.Project.Key == "" || b.Project.Name == "" {
 		return nil, fmt.Errorf("%w: invalid export bundle", ErrValidation)
+	}
+	// Refuse what CreateIssue and AddComment would refuse, naming the issue.
+	idents := map[string]bool{}
+	for _, ei := range b.Issues {
+		idents[ei.Identifier] = true
+	}
+	for _, ei := range b.Issues {
+		if p := ei.ParentIdent; p != "" && (p == ei.Identifier || !idents[p]) {
+			return nil, fmt.Errorf("%w: issue %s has parent %q, which is not another issue of the bundle", ErrValidation, ei.Identifier, p)
+		}
+		for _, cm := range ei.Comments {
+			if strings.TrimSpace(cm.Body) == "" {
+				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
+			}
+		}
+		if strings.TrimSpace(ei.Title) == "" {
+			return nil, fmt.Errorf("%w: issue %s has no title", ErrValidation, ei.Identifier)
+		}
+		if ei.Priority < 0 || ei.Priority > 4 {
+			return nil, fmt.Errorf("%w: issue %s has priority %d; it must be between 0 and 4", ErrValidation, ei.Identifier, ei.Priority)
+		}
 	}
 	// Check labels and states before creating anything: import is not one
 	// transaction, and CreateIssue refuses unknown ones. Names match with
@@ -254,6 +276,15 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 	if err != nil {
 		return nil, err
 	}
+	// Import is not one transaction: if a later step fails, delete the
+	// project again so a fixed bundle can be imported under the same key.
+	defer func() {
+		if err != nil {
+			if _, _, delErr := s.DeleteProject(proj.ID); delErr != nil {
+				err = errors.Join(err, fmt.Errorf("removing the half-imported project %s: %w", proj.Key, delErr))
+			}
+		}
+	}()
 
 	stateByName := map[string]string{} // foldKey(name) -> state ID
 	if len(bundleStates) == 0 {
@@ -366,7 +397,9 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 		}
 		identMap[ei.Identifier] = iss.Identifier
 		for _, cm := range ei.Comments {
-			_, _ = s.AddComment(actorID, iss.ID, cm.Body)
+			if _, err := s.AddComment(actorID, iss.ID, cm.Body); err != nil {
+				return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
+			}
 		}
 	}
 
@@ -376,7 +409,9 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 			newChild := identMap[ei.Identifier]
 			newParent := identMap[ei.ParentIdent]
 			if newChild != "" && newParent != "" {
-				_, _ = s.UpdateIssue(actorID, newChild, UpdateIssueInput{ParentID: &newParent})
+				if _, err := s.UpdateIssue(actorID, newChild, UpdateIssueInput{ParentID: &newParent}); err != nil {
+					return nil, fmt.Errorf("parent of %s: %w", ei.Identifier, err)
+				}
 			}
 		}
 	}
