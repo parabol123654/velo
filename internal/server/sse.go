@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/parabol123654/velo/internal/db"
 )
 
 type Event struct {
@@ -154,11 +156,6 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-
 	c := sseClient{projects: allowedProjects(r)}
 	if u := currentUser(r); u != nil {
 		c.userID = u.ID
@@ -174,8 +171,14 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// revocation in between found nothing to close, so check again now:
 	// any later revocation finds the stream.
 	if h.stillValid != nil && !h.stillValid(r) {
+		writeErr(w, db.ErrUnauthorized)
 		return
 	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
 
 	fmt.Fprintf(w, "event: connected\ndata: {\"ok\":true}\n\n")
 	flusher.Flush()

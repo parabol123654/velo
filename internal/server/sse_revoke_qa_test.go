@@ -392,26 +392,36 @@ func TestQARevokeConcurrentReconnectWhileDeleting(t *testing.T) {
 // deleted (and DisconnectToken already ran).
 func TestQARevokeStreamSubscribedAfterRevocation(t *testing.T) {
 	e := qaRevokeSetup(t)
-	_, idA := qaMkToken(t, e.ts, e.admin, `{"name":"a"}`)
+	rawA, idA := qaMkToken(t, e.ts, e.admin, `{"name":"a"}`)
+	rawB, idB := qaMkToken(t, e.ts, e.admin, `{"name":"b"}`)
 	u, err := e.srv.store.GetUserBySession(e.admin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok := &db.APIToken{ID: idA}
+	// serve runs the hub on a request that passed authentication with raw
+	// (id) and reports how long the stream stayed open and its status.
+	serve := func(raw, id string) (time.Duration, int) {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		ctx = context.WithValue(ctx, userCtxKey, u)
+		ctx = context.WithValue(ctx, tokenCtxKey, &db.APIToken{ID: id})
+		req := httptest.NewRequest("GET", "/api/events", nil).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+raw)
+		rec := httptest.NewRecorder()
+		start := time.Now()
+		e.srv.hub.ServeHTTP(rec, req)
+		return time.Since(start), rec.Code
+	}
+	// Positive control: a token still valid keeps its stream until the client leaves.
+	if took, code := serve(rawB, idB); took < time.Second || code != 200 {
+		t.Fatalf("a valid token's stream ended after %s with %d", took, code)
+	}
 	// Revocation happens while the stream request is between
 	// authenticateRequest and subscribe.
 	if code, _ := call(t, "DELETE", e.ts.URL+"/api/tokens/"+idA, e.admin, ""); code != 200 {
 		t.Fatal("delete failed")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	ctx = context.WithValue(ctx, userCtxKey, u)
-	ctx = context.WithValue(ctx, tokenCtxKey, tok)
-	req := httptest.NewRequest("GET", "/api/events", nil).WithContext(ctx)
-	rec := httptest.NewRecorder()
-	start := time.Now()
-	e.srv.hub.ServeHTTP(rec, req)
-	if time.Since(start) > time.Second {
-		t.Fatal("a stream subscribed after its credential's revocation stays open until the client leaves; ServeHTTP does not recheck the credential")
+	if took, code := serve(rawA, idA); took > time.Second || code != 401 {
+		t.Fatalf("a stream subscribed after its token was deleted stayed %s (status %d); want an immediate 401", took, code)
 	}
 }
