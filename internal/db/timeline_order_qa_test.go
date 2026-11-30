@@ -145,7 +145,10 @@ func TestQATimelineRapidActivitiesListInWriteOrder(t *testing.T) {
 		name string
 		do   func() error
 	}{
-		{"title", func() error { _, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{Title: str("A2")}); return err }},
+		{"title", func() error {
+			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{Title: str("A2")})
+			return err
+		}},
 		{"priority", func() error {
 			p := 4
 			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{Priority: &p})
@@ -159,7 +162,10 @@ func TestQATimelineRapidActivitiesListInWriteOrder(t *testing.T) {
 			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{LabelIDs: &ids})
 			return err
 		}},
-		{"cycle", func() error { _, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{CycleID: str(cyc.ID)}); return err }},
+		{"cycle", func() error {
+			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{CycleID: str(cyc.ID)})
+			return err
+		}},
 		{"unlink", func() error { _, _, err := st.UnlinkIssues(q.admin.ID, a.Identifier, b.Identifier); return err }},
 		{"parent", func() error {
 			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{ParentID: str(b.Identifier)})
@@ -169,8 +175,14 @@ func TestQATimelineRapidActivitiesListInWriteOrder(t *testing.T) {
 			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{Description: str("new")})
 			return err
 		}},
-		{"relink", func() error { _, _, err := st.LinkIssues(q.admin.ID, b.Identifier, "relates", a.Identifier); return err }},
-		{"title again", func() error { _, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{Title: str("A3")}); return err }},
+		{"relink", func() error {
+			_, _, err := st.LinkIssues(q.admin.ID, b.Identifier, "relates", a.Identifier)
+			return err
+		}},
+		{"title again", func() error {
+			_, err := st.UpdateIssue(q.admin.ID, a.Identifier, UpdateIssueInput{Title: str("A3")})
+			return err
+		}},
 	}
 	for _, s := range steps {
 		if err := s.do(); err != nil {

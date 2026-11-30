@@ -75,7 +75,7 @@ func TestQATimelineHTTPEndpointsAgreeOnWriteOrder(t *testing.T) {
 	must("PATCH", "/api/issues/DEV-1", tok, `{"priority":2}`)
 	addComment(tok, "two")
 	must("POST", "/api/issues/DEV-3/links", admin, `{"kind":"relates","target":"DEV-1"}`) // DEV-1 as target
-	must("POST", "/api/issues/DEV-1/links", tok, `{"kind":"relates","target":"DEV-2"}`)  // DEV-1 as source
+	must("POST", "/api/issues/DEV-1/links", tok, `{"kind":"relates","target":"DEV-2"}`)   // DEV-1 as source
 	must("POST", "/api/issues/DEV-1/checklist", tok, `{"item":"two"}`)
 	addComment(admin, "three")
 	must("POST", "/api/issues/DEV-1/claim", tok, ``)
