@@ -45,7 +45,7 @@ func TestQACLIIssueListPriority(t *testing.T) {
 			t.Errorf("%v: got [%s] want [%s]", tc.args, got, tc.want)
 		}
 	}
-	for _, p := range []string{"7", "5", "-2", "1000000"} {
+	for _, p := range []string{"7", "5", "-2", "-100", "1000000"} {
 		out, err := list("--priority", p)
 		if err == nil || !strings.Contains(err.Error(), "priority") || !strings.Contains(err.Error(), p) {
 			t.Errorf("--priority %s: want an error naming priority and %s, got %v (stdout %q)", p, p, err, out)
@@ -53,6 +53,10 @@ func TestQACLIIssueListPriority(t *testing.T) {
 		if strings.TrimSpace(out) != "" {
 			t.Errorf("--priority %s: printed output despite the error: %q", p, out)
 		}
+	}
+	// --priority=-2 form too.
+	if out, err := list("--priority=-2"); err == nil || !strings.Contains(err.Error(), "-2") || strings.TrimSpace(out) != "" {
+		t.Errorf("--priority=-2: err %v, stdout %q", err, out)
 	}
 	// Not an integer: the flag parser refuses it before any request.
 	if out, err := list("--priority", "urgent"); err == nil {

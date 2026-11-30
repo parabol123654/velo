@@ -113,6 +113,18 @@ func TestQAListIssuesPriorityRepeated(t *testing.T) {
 	if code != 400 {
 		t.Errorf("priority=4&priority=urgent: %d (lists %d issues), want a 400", code, strings.Count(b, `"identifier"`))
 	}
+	// Round 2: every repeated form is a 400 that says so, even when the
+	// values agree or are empty, and with q set too.
+	for _, raw := range []string{"priority=4&priority=4", "priority=&priority=", "priority=1&q=x&priority=1", "priority=4&priority=urgent&q=priority%3A4"} {
+		code, b := call(t, "GET", ts.URL+"/api/issues?project=DEV&"+raw, admin, "")
+		if code != 400 || !strings.Contains(b, "priority once") || strings.Contains(b, "identifier") {
+			t.Errorf("%s: %d %s, want a 400 'give priority once'", raw, code, b)
+		}
+	}
+	// A single priority, and other repeated parameters, are unaffected.
+	if code, b := call(t, "GET", ts.URL+"/api/issues?project=DEV&priority=4", admin, ""); code != 200 || strings.Count(b, `"identifier"`) != 1 {
+		t.Errorf("single priority=4: %d %s", code, b)
+	}
 }
 
 // QA: permissions are unchanged: no login is 401 even with a bad priority
