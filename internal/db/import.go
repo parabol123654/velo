@@ -127,6 +127,11 @@ func (s *Store) ImportIssues(actorID, projectRef string, b *ImportBatch, dryRun 
 }
 
 // checkImportBatch checks what needs no database.
+// maxImportYear is the last year a stored time can have: the SQLite driver
+// cannot read a five-digit year back, so such a date would break every list
+// that includes the row.
+const maxImportYear = 9999
+
 func checkImportBatch(b *ImportBatch) error {
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("%w: "+format, append([]any{ErrValidation}, args...)...)
@@ -165,6 +170,8 @@ func checkImportBatch(b *ImportBatch) error {
 			return bad("%s: priority must be between 0 and 4", id)
 		case it.StateCategory != "" && !validStateCategories[it.StateCategory]:
 			return bad("%s: unknown state category %q", id, it.StateCategory)
+		case it.CreatedAt.UTC().Year() > maxImportYear:
+			return bad("%s: created_at is after the year %d in UTC", id, maxImportYear)
 		}
 		issues[id] = true
 		for _, l := range it.Labels {
@@ -183,6 +190,8 @@ func checkImportBatch(b *ImportBatch) error {
 				return bad("%s: comment %s appears twice", id, cid)
 			case strings.TrimSpace(c.Body) == "":
 				return bad("%s: comment %s has no body", id, cid)
+			case c.CreatedAt.UTC().Year() > maxImportYear:
+				return bad("%s: comment %s: created_at is after the year %d in UTC", id, cid, maxImportYear)
 			}
 			comments[cid] = true
 		}
