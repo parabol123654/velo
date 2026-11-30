@@ -345,6 +345,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		_ = s.store.DeleteSession(c.Value)
+		s.hub.DisconnectSession(c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -463,6 +464,19 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 
 // handleChangePassword changes the caller's own password and signs out their
 // other sessions, keeping the one used for this request.
+// requestSession is the session token the request was made with: the
+// cookie, or a "vs_" bearer token (which wins), or "".
+func requestSession(r *http.Request) string {
+	raw := ""
+	if c, err := r.Cookie(sessionCookieName); err == nil {
+		raw = c.Value
+	}
+	if auth := r.Header.Get("Authorization"); len(auth) > 7 && strings.HasPrefix(strings.TrimSpace(auth[7:]), "vs_") {
+		raw = strings.TrimSpace(auth[7:])
+	}
+	return raw
+}
+
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CurrentPassword string `json:"current_password"`
@@ -472,17 +486,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	keep := ""
-	if c, err := r.Cookie(sessionCookieName); err == nil {
-		keep = c.Value
-	}
-	if auth := r.Header.Get("Authorization"); len(auth) > 7 && strings.HasPrefix(strings.TrimSpace(auth[7:]), "vs_") {
-		keep = strings.TrimSpace(auth[7:])
-	}
+	keep := requestSession(r)
 	if err := s.store.ChangePassword(currentUser(r).ID, body.CurrentPassword, body.NewPassword, keep); err != nil {
 		writeErr(w, err)
 		return
 	}
+	s.hub.DisconnectSessions(currentUser(r).ID, keep) // the sessions just signed out
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -517,6 +526,7 @@ func (s *Server) handleDeleteToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.hub.DisconnectToken(r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,6 +25,19 @@ const hiddenProject = "?"
 type sseClient struct {
 	userID   string
 	projects []string // nil: every project
+	// The credential that opened the stream, so revoking it ends the stream:
+	// an API token's ID, or else a hash of the session token.
+	tokenID string
+	session string
+}
+
+// sessionKey is how a stream remembers its session without keeping the token.
+func sessionKey(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 func (c sseClient) wants(ev Event) bool {
@@ -50,11 +65,15 @@ func NewSSEHub() *SSEHub {
 
 // Subscribe registers a stream; projects limits it to those project IDs (nil: all).
 func (h *SSEHub) Subscribe(userID string, projects []string) (chan Event, func()) {
+	return h.subscribe(sseClient{userID: userID, projects: projects})
+}
+
+func (h *SSEHub) subscribe(c sseClient) (chan Event, func()) {
 	// Room for a burst from one request (a blocker refreshes every issue it
 	// blocks); a stream that still falls behind is closed by Broadcast.
 	ch := make(chan Event, 256)
 	h.mu.Lock()
-	h.clients[ch] = sseClient{userID: userID, projects: projects}
+	h.clients[ch] = c
 	h.mu.Unlock()
 	return ch, func() { h.remove(ch) }
 }
@@ -72,10 +91,32 @@ func (h *SSEHub) remove(ch chan Event) {
 // DisconnectUser ends every open stream of a user (disabled, deleted or
 // password reset), so they stop receiving events without waiting to reconnect.
 func (h *SSEHub) DisconnectUser(userID string) {
+	h.disconnect(func(c sseClient) bool { return c.userID == userID })
+}
+
+// DisconnectToken ends the streams opened with a deleted API token.
+func (h *SSEHub) DisconnectToken(tokenID string) {
+	h.disconnect(func(c sseClient) bool { return c.tokenID == tokenID })
+}
+
+// DisconnectSessions ends a user's session streams except those of the
+// session keep (raw token, "" for none). API token streams are not sessions.
+func (h *SSEHub) DisconnectSessions(userID, keep string) {
+	k := sessionKey(keep)
+	h.disconnect(func(c sseClient) bool { return c.userID == userID && c.session != "" && c.session != k })
+}
+
+// DisconnectSession ends the streams of one session (raw token), e.g. on logout.
+func (h *SSEHub) DisconnectSession(raw string) {
+	k := sessionKey(raw)
+	h.disconnect(func(c sseClient) bool { return k != "" && c.session == k })
+}
+
+func (h *SSEHub) disconnect(match func(sseClient) bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch, c := range h.clients {
-		if c.userID == userID {
+		if match(c) {
 			delete(h.clients, ch)
 			close(ch)
 		}
@@ -115,11 +156,16 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	var userID string
+	c := sseClient{projects: allowedProjects(r)}
 	if u := currentUser(r); u != nil {
-		userID = u.ID
+		c.userID = u.ID
 	}
-	ch, unsub := h.Subscribe(userID, allowedProjects(r))
+	if t := currentToken(r); t != nil {
+		c.tokenID = t.ID
+	} else {
+		c.session = sessionKey(requestSession(r))
+	}
+	ch, unsub := h.subscribe(c)
 	defer unsub()
 
 	fmt.Fprintf(w, "event: connected\ndata: {\"ok\":true}\n\n")

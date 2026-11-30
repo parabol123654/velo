@@ -80,7 +80,7 @@ Comments and activities made through an API token record the token's name (`via`
 
 Linking, unlinking, claiming and checklist ticks send `issue.updated` for every issue whose data changed. New users are broadcast whether an admin created them or they accepted an invite.
 
-Each event belongs to a project (user events to none); a project-restricted token's stream only gets its projects' events. The board logic is the pure function `applyEvent` in `web/src/live.ts`. A stream with 256 events waiting (a slow client, or a very large burst such as one blocker refreshing hundreds of issues) is closed instead of missing events; it reconnects, and the UI reloads once whenever the stream reconnects.
+Each event belongs to a project (user events to none); a project-restricted token's stream only gets its projects' events. The board logic is the pure function `applyEvent` in `web/src/live.ts`. A stream with 256 events waiting (a slow client, or a very large burst such as one blocker refreshing hundreds of issues) is closed instead of missing events; it reconnects, and the UI reloads once whenever the stream reconnects. A stream ends when the credential that opened it is revoked: deleting an API token ends that token's streams, a password change ends the streams of the sessions it signs out, and logging out ends that session's streams.
 
 ## Integrations
 
