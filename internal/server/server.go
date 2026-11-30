@@ -1236,7 +1236,11 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	safeInline := att.ContentType == "image/png" || att.ContentType == "image/jpeg" || att.ContentType == "image/gif" || att.ContentType == "image/webp"
-	if !safeInline {
+	if safeInline {
+		// The type that made it safe inline, not one ServeFile would guess
+		// from the file name (an .svg uploaded as image/png).
+		w.Header().Set("Content-Type", att.ContentType)
+	} else {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
 	}
 	http.ServeFile(w, r, fullPath)
