@@ -701,6 +701,14 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	// The issue may have been deleted since GetIssue: then it is a 404, not
+	// a foreign-key error. (One connection: nothing can delete it from here on.)
+	var exists int
+	if err := tx.QueryRow(`SELECT 1 FROM issues WHERE id = ?`, iss.ID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(
 		`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		id, iss.ID, authorID, body, s.via, now, now,
@@ -713,16 +721,17 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 	if _, err := tx.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, now, iss.ID); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
+	// Read it back in the transaction too: the issue (and with it the
+	// comment) may be deleted as soon as this commits.
 	var cm Comment
-	err = s.db.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT c.id, c.issue_id, c.author_id, u.name, c.body, c.via, c.created_at, c.updated_at
 		FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?
 	`, id).Scan(&cm.ID, &cm.IssueID, &cm.AuthorID, &cm.AuthorName, &cm.Body, &cm.Via, &cm.CreatedAt, &cm.UpdatedAt)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &cm, nil
