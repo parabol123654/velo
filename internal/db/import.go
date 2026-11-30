@@ -126,12 +126,15 @@ func (s *Store) ImportIssues(actorID, projectRef string, b *ImportBatch, dryRun 
 	return im.res, nil
 }
 
-// checkImportBatch checks what needs no database.
-// maxImportYear is the last year a stored time can have: the SQLite driver
-// cannot read a five-digit year back, so such a date would break every list
-// that includes the row.
-const maxImportYear = 9999
+// storableTime reports whether t can be stored and read back: the SQLite
+// driver writes Time.String and cannot parse a year outside 0..9999 in UTC,
+// so such a date would break every list that includes the row.
+func storableTime(t time.Time) bool {
+	y := t.UTC().Year()
+	return y >= 0 && y <= 9999
+}
 
+// checkImportBatch checks what needs no database.
 func checkImportBatch(b *ImportBatch) error {
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("%w: "+format, append([]any{ErrValidation}, args...)...)
@@ -170,8 +173,8 @@ func checkImportBatch(b *ImportBatch) error {
 			return bad("%s: priority must be between 0 and 4", id)
 		case it.StateCategory != "" && !validStateCategories[it.StateCategory]:
 			return bad("%s: unknown state category %q", id, it.StateCategory)
-		case it.CreatedAt.UTC().Year() > maxImportYear:
-			return bad("%s: created_at is after the year %d in UTC", id, maxImportYear)
+		case !storableTime(it.CreatedAt):
+			return bad("%s: created_at must be between the years 0 and 9999 in UTC", id)
 		}
 		issues[id] = true
 		for _, l := range it.Labels {
@@ -190,8 +193,8 @@ func checkImportBatch(b *ImportBatch) error {
 				return bad("%s: comment %s appears twice", id, cid)
 			case strings.TrimSpace(c.Body) == "":
 				return bad("%s: comment %s has no body", id, cid)
-			case c.CreatedAt.UTC().Year() > maxImportYear:
-				return bad("%s: comment %s: created_at is after the year %d in UTC", id, cid, maxImportYear)
+			case !storableTime(c.CreatedAt):
+				return bad("%s: comment %s: created_at must be between the years 0 and 9999 in UTC", id, cid)
 			}
 			comments[cid] = true
 		}
