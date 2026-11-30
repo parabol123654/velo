@@ -103,3 +103,26 @@ func TestChecklistTickRacesDescriptionEditQA(t *testing.T) {
 		t.Fatalf("a concurrent tick was lost: %q", iss.Description)
 	}
 }
+
+// The web UI sends index and expect: a description changed meanwhile is a 400
+// saying what is there now, never another item ticked.
+func TestChecklistExpectRoute(t *testing.T) {
+	ts, srv := newTestServer(t)
+	_, body := call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
+	admin := sessionOf(t, body)
+	call(t, "POST", ts.URL+"/api/projects", admin, `{"key":"DEV","name":"Dev"}`)
+	call(t, "POST", ts.URL+"/api/issues", admin, `{"project_ref":"DEV","title":"d","description":"- [ ] deploy docs\n- [ ] b"}`)
+
+	if code, b := call(t, "POST", ts.URL+"/api/issues/DEV-1/checklist", admin, `{"index":1,"expect":"deploy","checked":true}`); code != 400 || !strings.Contains(b, `deploy docs`) {
+		t.Fatalf("stale expect: %d %s", code, b)
+	}
+	if code, b := call(t, "POST", ts.URL+"/api/issues/DEV-1/checklist", admin, `{"expect":"b","checked":true}`); code != 400 {
+		t.Fatalf("expect without index: %d %s", code, b)
+	}
+	if iss, _ := srv.store.GetIssue("DEV-1"); iss.Description != "- [ ] deploy docs\n- [ ] b" {
+		t.Fatalf("a refused tick changed the description: %q", iss.Description)
+	}
+	if code, b := call(t, "POST", ts.URL+"/api/issues/DEV-1/checklist", admin, `{"index":2,"expect":"B","checked":true}`); code != 200 || !strings.Contains(b, `[x] b`) {
+		t.Fatalf("matching expect: %d %s", code, b)
+	}
+}

@@ -53,6 +53,10 @@ describe('MarkdownView', () => {
     expect(html).toContain('disabled=""');
   });
 
+  it('shows no checkbox for an item with no text', () => {
+    expect(renderToStaticMarkup(<MarkdownView content={'- [ ] '} onToggleChecklist={() => {}} />)).not.toContain('checkbox');
+  });
+
   it('enables checkboxes when a toggle handler is given', () => {
     const html = renderToStaticMarkup(<MarkdownView content="- [ ] todo" onToggleChecklist={() => {}} />);
     expect(html).not.toContain('disabled=""');

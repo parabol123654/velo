@@ -57,7 +57,9 @@ export function IssueDrawer({
   const [commentDraft, setCommentDraft] = useState('');
 
   const loadDetail = async (ref: string) => {
+    const open = openRef.current;
     const d = await api.getIssueDetail(ref);
+    if (openRef.current !== open) return; // another issue was opened meanwhile
     setIssue(d.issue);
     setComments(d.comments);
     setActivities(d.activities);
@@ -114,7 +116,7 @@ export function IssueDrawer({
       setIssue(updated);
       setDescDraft(updated.description);
       const d = await api.getIssueDetail(updated.identifier);
-      setActivities(d.activities);
+      if (openRef.current === ref) setActivities(d.activities);
     } catch (err) {
       if (openRef.current !== ref) return;
       setChecklistError(err instanceof Error ? err.message : String(err));

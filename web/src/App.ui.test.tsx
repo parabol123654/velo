@@ -410,6 +410,36 @@ describe('issue drawer checklist QA', () => {
     expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
   });
 
+  it("the reload after a failed tick does not pull the old issue back after switching", async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    issues[2] = { ...issues[2], description: '- [ ] charlie task' };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let failed = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://velo.test');
+        if (url.pathname === '/api/issues/DEV-2/checklist') {
+          failed = true;
+          return json(400, { error: 'validation error: item 1 is now "x"' });
+        }
+        if (failed && url.pathname === '/api/issues/DEV-2' && url.searchParams.get('detail')) await gate; // the reload is slow
+        return fakeFetch(input, init);
+      })
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'deploy' }));
+    await screen.findByText(/item 1 is now/);
+    fireEvent.click(card('Charlie')); // open another issue while the reload is in flight
+    await screen.findByRole('checkbox', { name: 'charlie task' });
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByRole('checkbox', { name: 'deploy' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
+  });
+
   it('a slow successful tick does not pull the old issue back into the drawer after switching', async () => {
     issues[1] = { ...issues[1], description: '- [ ] deploy' };
     issues[2] = { ...issues[2], description: '- [ ] charlie task' };

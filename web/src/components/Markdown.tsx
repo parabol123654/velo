@@ -196,7 +196,8 @@ export function MarkdownView({
 
     // A checkbox only for a line the server counts as a task (see serverTaskRe).
     const taskMatch = line.match(serverTaskRe);
-    if (taskMatch && /^[\t\f\r ]/.test(taskMatch[2])) {
+    // Text is required too: with none, expect could not guard the index.
+    if (taskMatch && /^[\t\f\r ]/.test(taskMatch[2]) && taskMatch[2].trim() !== '') {
       const checked = taskMatch[1].toLowerCase() === 'x';
       const lineIdx = i;
       blocks.push(
