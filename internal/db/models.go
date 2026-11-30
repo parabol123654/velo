@@ -247,22 +247,28 @@ type IssueFilter struct {
 }
 
 type ExportIssue struct {
-	Identifier  string   `json:"identifier"`
-	Number      int      `json:"number"`
-	ParentIdent string   `json:"parent_identifier,omitempty"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	StateName   string   `json:"state_name"`
-	StateCat    string   `json:"state_category"`
-	Priority    int      `json:"priority"`
-	CycleName   string   `json:"cycle_name,omitempty"`
-	Labels      []string `json:"labels,omitempty"`
-	Comments    []struct {
-		Author    string    `json:"author"`
-		Body      string    `json:"body"`
-		CreatedAt time.Time `json:"created_at"`
-	} `json:"comments,omitempty"`
+	Identifier  string          `json:"identifier"`
+	Number      int             `json:"number"`
+	ParentIdent string          `json:"parent_identifier,omitempty"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	StateName   string          `json:"state_name"`
+	StateCat    string          `json:"state_category"`
+	Priority    int             `json:"priority"`
+	CycleName   string          `json:"cycle_name,omitempty"`
+	Labels      []string        `json:"labels,omitempty"`
+	Comments    []ExportComment `json:"comments,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+// ExportComment is a comment in a JSON bundle. UpdatedAt is later than
+// CreatedAt when the comment was edited; bundles from before it was
+// exported leave it zero.
+type ExportComment struct {
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type ExportBundle struct {

@@ -553,6 +553,16 @@ var plainNamer = strings.NewReplacer("[", "(", "]", ")", "*", "", "`", "'", "\n"
 // plainName keeps a name from another tracker from turning into Markdown.
 func plainName(s string) string { return plainNamer.Replace(s) }
 
+// authorLine is an imported comment's first line: its author, made plain,
+// and the date it was written (in its own zone, not UTC) when known.
+func authorLine(author string, at time.Time) string {
+	line := "**" + plainName(author) + "**"
+	if !at.IsZero() {
+		line += " · " + at.Format("2006-01-02")
+	}
+	return line
+}
+
 // setParents links new issues to their parents, which may be in this batch or
 // from an earlier run. Issues from an earlier run keep their parent.
 func (im *importer) setParents(created []ImportIssue) error {
@@ -623,11 +633,7 @@ func (im *importer) addComments(it ImportIssue) error {
 		}
 		body := strings.TrimSpace(c.Body)
 		if a := strings.TrimSpace(c.Author); a != "" {
-			header := "**" + plainName(a) + "**"
-			if !c.CreatedAt.IsZero() { // the date where it was written, not in UTC
-				header += " · " + c.CreatedAt.Format("2006-01-02")
-			}
-			body = header + "\n\n" + body
+			body = authorLine(a, c.CreatedAt) + "\n\n" + body
 		}
 		cid := newID()
 		// updated_at = created_at: an imported comment is not an edited one.

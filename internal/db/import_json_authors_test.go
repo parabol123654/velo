@@ -1,0 +1,109 @@
+package db
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Known gap: a JSON export and import keeps each issue's created_at, names
+// each comment's original author in a first line (as the batch importer
+// does), and keeps an edited comment edited. A comment the importer wrote
+// itself gets no author line, so a second round trip does not stack them.
+func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
+	st := newTestStore(t)
+	admin, err := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linh, err := st.CreateUserDirect("linh@velo.local", "Linh [Trần]", "secret123", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProject("SRC", "Source", ""); err != nil {
+		t.Fatal(err)
+	}
+	iss, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "SRC", Title: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issueAt := time.Date(2023, 5, 6, 7, 8, 9, 0, time.UTC)
+	if _, err := st.db.Exec(`UPDATE issues SET created_at = ? WHERE id = ?`, issueAt, iss.ID); err != nil {
+		t.Fatal(err)
+	}
+	byLinh, err := st.AddComment(linh.ID, iss.ID, "from Linh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byAdmin, err := st.AddComment(admin.ID, iss.ID, "from Admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commentAt := time.Date(2024, 3, 2, 10, 0, 0, 0, time.UTC)
+	editedAt := commentAt.Add(time.Hour)
+	if _, err := st.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, commentAt, editedAt, byLinh.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, commentAt, commentAt, byAdmin.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	roundTrip := func(src, dst string) *Issue {
+		t.Helper()
+		b, err := st.ExportProjectJSON(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(b)
+		var back ExportBundle
+		if err := json.Unmarshal(raw, &back); err != nil {
+			t.Fatal(err)
+		}
+		back.Project.Key, back.Project.Name = dst, dst
+		if _, err := st.ImportProjectJSON(admin.ID, &back); err != nil {
+			t.Fatalf("import %s: %v", dst, err)
+		}
+		got, err := st.GetIssue(dst + "-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, key := range []string{"DST", "AGAIN"} {
+		src := "SRC"
+		if key == "AGAIN" {
+			src = "DST" // a second round trip of the imported copy
+		}
+		got := roundTrip(src, key)
+		if !got.CreatedAt.Equal(issueAt) {
+			t.Fatalf("%s: issue created_at %v, want %v", key, got.CreatedAt, issueAt)
+		}
+		comments, err := st.ListComments(got.ID)
+		if err != nil || len(comments) != 2 {
+			t.Fatalf("%s: comments %+v %v", key, comments, err)
+		}
+		if comments[0].Body != "**Linh (Trần)** · 2024-03-02\n\nfrom Linh" {
+			t.Fatalf("%s: Linh's comment body %q", key, comments[0].Body)
+		}
+		if !comments[0].UpdatedAt.Equal(editedAt) {
+			t.Fatalf("%s: edited comment updated_at %v, want %v", key, comments[0].UpdatedAt, editedAt)
+		}
+		if comments[1].Body != "from Admin" || !comments[1].UpdatedAt.Equal(comments[1].CreatedAt) {
+			t.Fatalf("%s: the importer's own comment: %+v", key, comments[1])
+		}
+	}
+
+	// An issue date that cannot be stored is refused before anything is
+	// created.
+	b, _ := st.ExportProjectJSON("SRC")
+	b.Project.Key = "BAD"
+	b.Issues[0].CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := st.ImportProjectJSON(admin.ID, b); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "SRC-1") {
+		t.Fatalf("issue date after 9999: want a validation error naming SRC-1, got %v", err)
+	}
+	if _, err := st.GetProject("BAD"); err == nil {
+		t.Fatal("refused import created the project")
+	}
+}

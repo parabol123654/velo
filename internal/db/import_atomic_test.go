@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // A project import that fails part way must leave no project behind, so a
@@ -26,11 +25,7 @@ func TestFailedImportLeavesNoProject(t *testing.T) {
 		}, "parent of OLD-"},
 		{"unknown parent", []ExportIssue{{Identifier: "OLD-1", Title: "a", ParentIdent: "OLD-9"}}, `OLD-1 has parent "OLD-9"`},
 		{"own parent", []ExportIssue{{Identifier: "OLD-1", Title: "a", ParentIdent: "OLD-1"}}, `OLD-1 has parent "OLD-1"`},
-		{"blank comment", []ExportIssue{{Identifier: "OLD-1", Title: "a", Comments: []struct {
-			Author    string    `json:"author"`
-			Body      string    `json:"body"`
-			CreatedAt time.Time `json:"created_at"`
-		}{{Body: " "}}}}, "a comment on OLD-1 has no text"},
+		{"blank comment", []ExportIssue{{Identifier: "OLD-1", Title: "a", Comments: []ExportComment{{Body: " "}}}}, "a comment on OLD-1 has no text"},
 	} {
 		b := &ExportBundle{Project: Project{Key: "IMP", Name: "Imported"}, Issues: tc.issues}
 		_, err := st.ImportProjectJSON(admin.ID, b)

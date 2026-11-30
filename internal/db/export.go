@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
@@ -61,14 +60,11 @@ func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
 			CreatedAt:   it.CreatedAt,
 		}
 		for _, c := range comments {
-			ei.Comments = append(ei.Comments, struct {
-				Author    string    `json:"author"`
-				Body      string    `json:"body"`
-				CreatedAt time.Time `json:"created_at"`
-			}{
+			ei.Comments = append(ei.Comments, ExportComment{
 				Author:    c.AuthorName,
 				Body:      c.Body,
 				CreatedAt: c.CreatedAt,
+				UpdatedAt: c.UpdatedAt,
 			})
 		}
 		expIssues = append(expIssues, ei)
@@ -140,9 +136,12 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			if strings.TrimSpace(cm.Body) == "" {
 				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
 			}
-			if !cm.CreatedAt.IsZero() && !storableTime(cm.CreatedAt) {
-				return nil, fmt.Errorf("%w: comment %d on %s has created_at outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier)
+			if (!cm.CreatedAt.IsZero() && !storableTime(cm.CreatedAt)) || (!cm.UpdatedAt.IsZero() && !storableTime(cm.UpdatedAt)) {
+				return nil, fmt.Errorf("%w: comment %d on %s has a date outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier)
 			}
+		}
+		if !ei.CreatedAt.IsZero() && !storableTime(ei.CreatedAt) {
+			return nil, fmt.Errorf("%w: issue %s has created_at outside the years 0 to 9999 in UTC", ErrValidation, ei.Identifier)
 		}
 		if strings.TrimSpace(ei.Title) == "" {
 			return nil, fmt.Errorf("%w: issue %s has no title", ErrValidation, ei.Identifier)
@@ -378,6 +377,13 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 		cycleByName[foldKey(created.Name)] = created.ID
 	}
 
+	// Comments written by someone else get a first line naming them, as the
+	// batch importer writes; the importer's own comments (including ones a
+	// previous import already headed) do not, so round trips do not stack.
+	var actorName string
+	if err := s.db.QueryRow(`SELECT name FROM users WHERE id = ?`, actorID).Scan(&actorName); err != nil {
+		return nil, err
+	}
 	identMap := map[string]string{} // old identifier -> new identifier
 	for _, ei := range b.Issues {
 		var labelIDs []string
@@ -399,16 +405,30 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			return nil, err
 		}
 		identMap[ei.Identifier] = iss.Identifier
+		if !ei.CreatedAt.IsZero() {
+			if _, err := s.db.Exec(`UPDATE issues SET created_at = ? WHERE id = ?`, ei.CreatedAt.UTC(), iss.ID); err != nil {
+				return nil, fmt.Errorf("issue %s: %w", ei.Identifier, err)
+			}
+		}
 		for _, cm := range ei.Comments {
-			c, err := s.AddComment(actorID, iss.ID, cm.Body)
+			body := cm.Body
+			if a := strings.TrimSpace(cm.Author); a != "" && a != actorName {
+				body = authorLine(a, cm.CreatedAt) + "\n\n" + strings.TrimSpace(body)
+			}
+			c, err := s.AddComment(actorID, iss.ID, body)
 			if err != nil {
 				return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
 			}
-			// Keep the exported date, as updated time too so it does not
-			// show as edited; a bundle without one keeps the import time.
+			// Keep the exported dates; updated_at equals created_at unless
+			// the comment was edited. A bundle without dates keeps the
+			// import time.
 			if !cm.CreatedAt.IsZero() {
-				at := cm.CreatedAt.UTC()
-				if _, err := s.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, at, at, c.ID); err != nil {
+				created := cm.CreatedAt.UTC()
+				updated := created
+				if !cm.UpdatedAt.IsZero() && cm.UpdatedAt.After(cm.CreatedAt) {
+					updated = cm.UpdatedAt.UTC()
+				}
+				if _, err := s.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, created, updated, c.ID); err != nil {
 					return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
 				}
 			}
