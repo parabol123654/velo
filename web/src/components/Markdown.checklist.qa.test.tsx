@@ -89,7 +89,7 @@ describe('checklistTarget QA 2: expect is trimmed like Go', () => {
 
 describe('checklistTarget QA 3: code fences found like Go', () => {
   // Go finds a fence with strings.TrimSpace, which keeps U+FEFF: for the server
-  // "﻿```" is not a fence, so line 1 is item 1 and the "```" on line 2
+  // "U+FEFF```" is not a fence, so line 1 is item 1 and the "```" on line 2
   // opens a fence that hides line 3. The UI shows line 1 as code and line 3
   // as a box; clicking it sends {index:1, expect:"x"}, and the server ticks
   // line 1, a line the user sees as code, with no error.
@@ -97,6 +97,22 @@ describe('checklistTarget QA 3: code fences found like Go', () => {
   // the box on line 1 (line 0 is not a fence, line 2 opens one that hides
   // line 3), the same line the server calls item 1.
   it('a box is never sent with an index that names another line on the server', () => {
-    expect(targetsOf('﻿```\n- [ ] x\n```\n- [ ] x')).toEqual([{ index: 1, expect: 'x', checked: true }]);
+    expect(targetsOf('\uFEFF```\n- [ ] x\n```\n- [ ] x')).toEqual([{ index: 1, expect: 'x', checked: true }]);
+  });
+});
+
+describe('checklistTarget QA 4: the box is on the line the server ticks', () => {
+  it('with a U+FEFF before a fence, the only box flips line 1 (the server item 1), not line 3', () => {
+    const doc = '\uFEFF```\n- [ ] x\n```\n- [ ] x';
+    const sent: string[] = [];
+    render(<MarkdownView content={doc} onToggleChecklist={(next) => sent.push(next)} />);
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(1);
+    fireEvent.click(boxes[0]);
+    expect(sent).toEqual(['\uFEFF```\n- [x] x\n```\n- [ ] x']);
+  });
+
+  it('U+0085 around a fence: a fence for Go, so no box inside it', () => {
+    expect(targetsOf('\u0085```\n- [ ] in code\n```\n- [ ] out')).toEqual([{ index: 1, expect: 'out', checked: true }]);
   });
 });
