@@ -117,6 +117,9 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// nowUTC is the time stored for a write, truncated to the second.
+// UpdateComment stores the untruncated time instead, so an edit within the
+// second a comment was written still shows as an edit.
 func nowUTC() time.Time {
 	return time.Now().UTC().Truncate(time.Second)
 }
