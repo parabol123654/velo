@@ -1,6 +1,9 @@
 package db
 
 import (
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -65,5 +68,44 @@ func TestUpdateCommentIsAtomic(t *testing.T) {
 	}
 	if got, _ := st.getComment(cm.ID); got.Body != "first" {
 		t.Fatalf("a failed edit changed the body to %q", got.Body)
+	}
+}
+
+// An edit racing its issue's delete is saved or a 404, never a foreign-key
+// error (the edit links an upload to the issue being deleted).
+func TestUpdateCommentRacingIssueDelete(t *testing.T) {
+	st := newTestStore(t)
+	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
+	if _, err := st.CreateProject("DEV", "Dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 200; round++ {
+		iss, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "y"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cm, err := st.AddComment(admin.ID, iss.Identifier, "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		att, err := st.CreateAttachment(admin.ID, "", "a.png", "image/png", fmt.Sprintf("race%d.png", round), 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var uerr, derr error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, uerr = st.UpdateComment(admin, cm.ID, "see /api/attachments/"+att.ID+"/a.png")
+		}()
+		go func() { defer wg.Done(); _, derr = st.DeleteIssue(iss.Identifier) }()
+		wg.Wait()
+		if derr != nil {
+			t.Fatalf("delete: %v", derr)
+		}
+		if uerr != nil && !errors.Is(uerr, ErrNotFound) {
+			t.Fatalf("round %d: edit racing a delete gave %v, want nil or ErrNotFound", round, uerr)
+		}
 	}
 }

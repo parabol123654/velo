@@ -865,8 +865,16 @@ func (s *Store) UpdateComment(actor *User, id, body string) (*Comment, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, nowUTC(), id); err != nil {
+	res, err := tx.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, nowUTC(), id)
+	if err != nil {
 		return nil, err
+	}
+	// Gone since ownComment (its issue was deleted, say): a 404, and no
+	// upload is linked to an issue that no longer exists.
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if n == 0 {
+		return nil, ErrNotFound
 	}
 	if err := linkAttachments(tx, actor.ID, cm.IssueID, body); err != nil {
 		return nil, err

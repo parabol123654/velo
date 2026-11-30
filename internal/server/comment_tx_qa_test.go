@@ -183,3 +183,61 @@ func TestQAHTTPEditOthersCommentForbidden(t *testing.T) {
 		t.Fatalf("forbidden calls sent events: %+v", evs)
 	}
 }
+
+// Round 2: POST comment racing DELETE issue over HTTP answers 201 or 404,
+// never 500, never hangs, and leaves no orphan comment.
+func TestQAHTTPCommentRacingIssueDelete(t *testing.T) {
+	ts, _, raw := qaCommentServer(t)
+	_, body := call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
+	admin := sessionOf(t, body)
+	call(t, "POST", ts.URL+"/api/projects", admin, `{"key":"DEV","name":"Dev"}`)
+
+	saw404 := false
+	for round := 0; round < 25; round++ {
+		c, b := call(t, "POST", ts.URL+"/api/issues", admin, `{"project_ref":"DEV","title":"y"}`)
+		if c != http.StatusCreated {
+			t.Fatalf("create issue: %d %s", c, b)
+		}
+		var iss db.Issue
+		_ = json.Unmarshal([]byte(b), &iss)
+		var wg sync.WaitGroup
+		var cc, dc int
+		var cb, db_ string
+		wg.Add(4)
+		go func() {
+			defer wg.Done()
+			cc, cb = call(t, "POST", ts.URL+"/api/issues/"+iss.Identifier+"/comments", admin, `{"body":"racing"}`)
+		}()
+		go func() {
+			defer wg.Done()
+			dc, db_ = call(t, "DELETE", ts.URL+"/api/issues/"+iss.Identifier, admin, "")
+		}()
+		for i := 0; i < 2; i++ { // more comments on the same issue meanwhile
+			go func() {
+				defer wg.Done()
+				c, b := call(t, "POST", ts.URL+"/api/issues/"+iss.Identifier+"/comments", admin, `{"body":"other"}`)
+				if c != http.StatusCreated && c != http.StatusNotFound {
+					t.Errorf("round %d: extra comment %d %s", round, c, b)
+				}
+			}()
+		}
+		wg.Wait()
+		if dc != http.StatusOK {
+			t.Fatalf("round %d: delete %d %s", round, dc, db_)
+		}
+		if cc != http.StatusCreated && cc != http.StatusNotFound {
+			t.Fatalf("round %d: comment racing delete %d %s, want 201 or 404", round, cc, cb)
+		}
+		if cc == http.StatusNotFound {
+			saw404 = true
+		}
+	}
+	var n int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM comments`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d orphan comment(s) after every issue was deleted", n)
+	}
+	t.Logf("a racing comment got 404 at least once: %v", saw404)
+}

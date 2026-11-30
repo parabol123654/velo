@@ -135,9 +135,11 @@ func TestQACommentNeverLinksOtherUsersUploads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bobs, _ := st.CreateAttachment(bob.ID, "", "b.png", "image/png", "b.png", 5)
-	cm, err := st.AddComment(admin.ID, "DEV-1", "/api/attachments/"+bobs.ID+"/b.png")
+	bobs, err := st.CreateAttachment(bob.ID, "", "b.png", "image/png", "b.png", 5)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddComment(admin.ID, "DEV-1", "/api/attachments/"+bobs.ID+"/b.png"); err != nil {
 		t.Fatal(err)
 	}
 	if qaLinked(t, st, bobs.ID) {
@@ -153,7 +155,6 @@ func TestQACommentNeverLinksOtherUsersUploads(t *testing.T) {
 	if qaLinked(t, st, bobs.ID) {
 		t.Fatal("admin editing Bob's comment linked Bob's upload under the admin's name")
 	}
-	_ = cm
 }
 
 // A member cannot edit or delete someone else's comment; nothing changes.
@@ -163,7 +164,10 @@ func TestQAEditOthersCommentForbidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cm, _ := st.AddComment(admin.ID, "DEV-1", "admin's")
+	cm, err := st.AddComment(admin.ID, "DEV-1", "admin's")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.UpdateComment(bob, cm.ID, "hijacked"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("UpdateComment by another member: err %v, want ErrForbidden", err)
 	}
