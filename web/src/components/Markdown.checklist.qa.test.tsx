@@ -86,3 +86,17 @@ describe('checklistTarget QA 2: expect is trimmed like Go', () => {
     expect(checklistTarget('- [ ] \ufeffx', 0, false).expect).toBe('\ufeffx');
   });
 });
+
+describe('checklistTarget QA 3: code fences found like Go', () => {
+  // Go finds a fence with strings.TrimSpace, which keeps U+FEFF: for the server
+  // "﻿```" is not a fence, so line 1 is item 1 and the "```" on line 2
+  // opens a fence that hides line 3. The UI shows line 1 as code and line 3
+  // as a box; clicking it sends {index:1, expect:"x"}, and the server ticks
+  // line 1, a line the user sees as code, with no error.
+  // Fixed by finding fences with goTrimSpace on both sides: the UI now shows
+  // the box on line 1 (line 0 is not a fence, line 2 opens one that hides
+  // line 3), the same line the server calls item 1.
+  it('a box is never sent with an index that names another line on the server', () => {
+    expect(targetsOf('﻿```\n- [ ] x\n```\n- [ ] x')).toEqual([{ index: 1, expect: 'x', checked: true }]);
+  });
+});

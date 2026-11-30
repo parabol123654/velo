@@ -19,3 +19,13 @@ func TestSetChecklistItemExpectTrimQA(t *testing.T) {
 		t.Fatalf("index 3: %v %q", err, out)
 	}
 }
+
+// QA round 3: a U+FEFF before ``` is not a fence for the server, so the web
+// UI's {index:1, expect:"x"} for the box on line 3 ticks line 1 instead.
+func TestChecklistBOMFenceQA(t *testing.T) {
+	doc := "\xef\xbb\xbf```\n- [ ] x\n```\n- [ ] x"
+	out, _, err := SetChecklistItem(doc, "", 1, "x", true)
+	if err != nil || out != "\xef\xbb\xbf```\n- [x] x\n```\n- [ ] x" {
+		t.Fatalf("server pick: %v %q", err, out)
+	}
+}

@@ -98,7 +98,7 @@ export function checklistTarget(content: string, lineIdx: number, currentlyCheck
   let expect = '';
   let inFence = false;
   content.split('\n').forEach((ln, i) => {
-    if (ln.trim().startsWith('```')) {
+    if (goTrimSpace(ln).startsWith('```')) {
       inFence = !inFence;
       return;
     }
@@ -136,10 +136,10 @@ export function MarkdownView({
   while (i < lines.length) {
     const line = lines[i];
 
-    if (line.trimStart().startsWith('```')) {
+    if (goTrimSpace(line).startsWith('```')) { // fences found as the server finds them
       const codeLines: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
+      while (i < lines.length && !goTrimSpace(lines[i]).startsWith('```')) {
         codeLines.push(lines[i]);
         i++;
       }

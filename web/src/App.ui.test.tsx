@@ -545,3 +545,42 @@ describe('issue drawer checklist QA 2', () => {
     expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
   });
 });
+
+// QA round 3: editingDescRef must not keep the previous issue's draft.
+describe('issue drawer checklist QA 3', () => {
+  it('switching issues while editing Markdown loads the new issue into the editor', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    issues[2] = { ...issues[2], description: '- [ ] charlie task' };
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    await screen.findByRole('checkbox', { name: 'deploy' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Markdown' }));
+    await userEvent.type(screen.getByDisplayValue('- [ ] deploy'), ' typed');
+    fireEvent.click(card('Charlie'));
+    await screen.findByRole('checkbox', { name: 'charlie task' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Markdown' }));
+    expect(screen.getByDisplayValue('- [ ] charlie task')).toBeTruthy();
+  });
+
+  it('a live event for the open issue still refreshes the drawer', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    let es: { onmessage: ((e: MessageEvent) => void) | null } | null = null;
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        onmessage: ((e: MessageEvent) => void) | null = null;
+        constructor() {
+          es = this; // eslint-disable-line @typescript-eslint/no-this-alias
+        }
+        addEventListener() {}
+        close() {}
+      }
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    await screen.findByRole('checkbox', { name: 'deploy' });
+    issues[1] = { ...issues[1], description: '- [ ] deploy\n- [ ] added by agent' };
+    es!.onmessage!({ data: JSON.stringify({ type: 'issue.updated', project_id: 'p1', payload: issues[1] }) } as MessageEvent);
+    expect(await screen.findByRole('checkbox', { name: 'added by agent' })).toBeTruthy();
+  });
+});
