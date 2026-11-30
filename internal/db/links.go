@@ -159,7 +159,7 @@ func (s *Store) issueLinks(issueID string) ([]IssueLink, error) {
 		JOIN workflow_states ws ON ws.id = o.state_id
 		LEFT JOIN users au ON au.id = o.assignee_id
 		WHERE l.source_id = ? OR l.target_id = ?
-		ORDER BY l.created_at ASC
+		ORDER BY l.rowid ASC
 	`, issueID, issueID, issueID, issueID)
 	if err != nil {
 		return nil, err
