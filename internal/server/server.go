@@ -872,6 +872,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	var prio *int
+	if len(qv["priority"]) > 1 {
+		writeErr(w, fmt.Errorf("%w: give priority once", db.ErrValidation))
+		return
+	}
 	if pStr := qv.Get("priority"); pStr != "" {
 		p, err := strconv.Atoi(pStr)
 		if err != nil || p < 0 || p > 4 {
