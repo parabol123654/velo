@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
@@ -123,6 +124,12 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 	if b == nil || b.Project.Key == "" || b.Project.Name == "" {
 		return nil, fmt.Errorf("%w: invalid export bundle", ErrValidation)
 	}
+	// Comments by someone other than the importing user get a first line
+	// naming their author; read the name before anything is created.
+	var actorName string
+	if err := s.db.QueryRow(`SELECT name FROM users WHERE id = ?`, actorID).Scan(&actorName); err != nil {
+		return nil, err
+	}
 	// Refuse what CreateIssue and AddComment would refuse, naming the issue.
 	idents := map[string]bool{}
 	for _, ei := range b.Issues {
@@ -136,8 +143,10 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			if strings.TrimSpace(cm.Body) == "" {
 				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
 			}
-			if (!cm.CreatedAt.IsZero() && !storableTime(cm.CreatedAt)) || (!cm.UpdatedAt.IsZero() && !storableTime(cm.UpdatedAt)) {
-				return nil, fmt.Errorf("%w: comment %d on %s has a date outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier)
+			for field, at := range map[string]time.Time{"created_at": cm.CreatedAt, "updated_at": cm.UpdatedAt} {
+				if !at.IsZero() && !storableTime(at) {
+					return nil, fmt.Errorf("%w: comment %d on %s has %s outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier, field)
+				}
 			}
 		}
 		if !ei.CreatedAt.IsZero() && !storableTime(ei.CreatedAt) {
@@ -377,13 +386,6 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 		cycleByName[foldKey(created.Name)] = created.ID
 	}
 
-	// Comments written by someone else get a first line naming them, as the
-	// batch importer writes; the importer's own comments (including ones a
-	// previous import already headed) do not, so round trips do not stack.
-	var actorName string
-	if err := s.db.QueryRow(`SELECT name FROM users WHERE id = ?`, actorID).Scan(&actorName); err != nil {
-		return nil, err
-	}
 	identMap := map[string]string{} // old identifier -> new identifier
 	for _, ei := range b.Issues {
 		var labelIDs []string
@@ -412,7 +414,11 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 		}
 		for _, cm := range ei.Comments {
 			body := cm.Body
-			if a := strings.TrimSpace(cm.Author); a != "" && a != actorName {
+			// A first line names the author, as the batch importer writes,
+			// unless the importing user wrote it (a round trip keeps the text)
+			// or an earlier import already put one there. Names are not
+			// unique, so a namesake's comment gets no line either.
+			if a := strings.TrimSpace(cm.Author); a != "" && a != actorName && !authorLineRe.MatchString(body) {
 				body = authorLine(a, cm.CreatedAt) + "\n\n" + strings.TrimSpace(body)
 			}
 			c, err := s.AddComment(actorID, iss.ID, body)

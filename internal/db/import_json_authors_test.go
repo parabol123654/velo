@@ -10,8 +10,9 @@ import (
 
 // Known gap: a JSON export and import keeps each issue's created_at, names
 // each comment's original author in a first line (as the batch importer
-// does), and keeps an edited comment edited. A comment the importer wrote
-// itself gets no author line, so a second round trip does not stack them.
+// does), and keeps an edited comment edited. The importing user's own
+// comments, and ones that already start with such a line, get none, so a
+// round trip keeps the text and lines do not stack.
 func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 	st := newTestStore(t)
 	admin, err := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
@@ -95,6 +96,28 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 		}
 	}
 
+	// A hand-written bundle: an updated_at before created_at is not an
+	// edit, and an author name cannot break out of the bold first line.
+	at := time.Date(2024, 3, 2, 10, 0, 0, 0, time.UTC)
+	hand := &ExportBundle{Project: Project{Key: "HAND", Name: "Hand"}, Issues: []ExportIssue{{
+		Identifier: "H-1", Title: "t",
+		Comments: []ExportComment{
+			{Author: "Eve", Body: "earlier update", CreatedAt: at, UpdatedAt: at.Add(-time.Hour)},
+			{Author: "a*b`c\r# h\nx", Body: "odd name", CreatedAt: at},
+		},
+	}}}
+	if _, err := st.ImportProjectJSON(admin.ID, hand); err != nil {
+		t.Fatalf("hand-written bundle: %v", err)
+	}
+	h, _ := st.GetIssue("HAND-1")
+	hc, _ := st.ListComments(h.ID)
+	if len(hc) != 2 || !hc[0].UpdatedAt.Equal(hc[0].CreatedAt) {
+		t.Fatalf("updated_at before created_at: %+v", hc)
+	}
+	if hc[1].Body != "**ab'c # h x** · 2024-03-02\n\nodd name" {
+		t.Fatalf("odd author name: %q", hc[1].Body)
+	}
+
 	// An issue date that cannot be stored is refused before anything is
 	// created.
 	b, _ := st.ExportProjectJSON("SRC")
@@ -102,6 +125,15 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 	b.Issues[0].CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := st.ImportProjectJSON(admin.ID, b); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "SRC-1") {
 		t.Fatalf("issue date after 9999: want a validation error naming SRC-1, got %v", err)
+	}
+	if _, err := st.GetProject("BAD"); err == nil {
+		t.Fatal("refused import created the project")
+	}
+	b, _ = st.ExportProjectJSON("SRC")
+	b.Project.Key = "BAD"
+	b.Issues[0].Comments[0].UpdatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := st.ImportProjectJSON(admin.ID, b); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "comment 1 on SRC-1 has updated_at") {
+		t.Fatalf("comment updated_at after 9999: want a validation error naming it, got %v", err)
 	}
 	if _, err := st.GetProject("BAD"); err == nil {
 		t.Fatal("refused import created the project")

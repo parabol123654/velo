@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -548,10 +549,14 @@ func importDescription(it ImportIssue, unassigned string) string {
 	return desc + footer
 }
 
-var plainNamer = strings.NewReplacer("[", "(", "]", ")", "*", "", "`", "'", "\n", " ")
+var plainNamer = strings.NewReplacer("[", "(", "]", ")", "*", "", "`", "'", "\n", " ", "\r", " ")
 
 // plainName keeps a name from another tracker from turning into Markdown.
 func plainName(s string) string { return plainNamer.Replace(s) }
+
+// authorLineRe matches a body that already starts with an authorLine and a
+// date, so a JSON round trip of an imported comment does not add another.
+var authorLineRe = regexp.MustCompile(`^\*\*[^*\n]+\*\* · \d{4}-\d{2}-\d{2}\n\n`)
 
 // authorLine is an imported comment's first line: its author, made plain,
 // and the date it was written (in its own zone, not UTC) when known.
