@@ -694,17 +694,28 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 	}
 	now := nowUTC()
 	id := newID()
-	_, err = s.db.Exec(
-		`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, iss.ID, authorID, body, s.via, now, now,
-	)
+	// One transaction: a failure part way leaves no comment, so a retry does
+	// not duplicate it.
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
-	if err := linkAttachments(s.db, authorID, iss.ID, body); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.Exec(
+		`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, iss.ID, authorID, body, s.via, now, now,
+	); err != nil {
 		return nil, err
 	}
-	_, _ = s.db.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, now, iss.ID)
+	if err := linkAttachments(tx, authorID, iss.ID, body); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, now, iss.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 
 	var cm Comment
 	err = s.db.QueryRow(`
@@ -840,10 +851,18 @@ func (s *Store) UpdateComment(actor *User, id, body string) (*Comment, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, nowUTC(), id); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return nil, err
 	}
-	if err := linkAttachments(s.db, actor.ID, cm.IssueID, body); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, nowUTC(), id); err != nil {
+		return nil, err
+	}
+	if err := linkAttachments(tx, actor.ID, cm.IssueID, body); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.getComment(id)
