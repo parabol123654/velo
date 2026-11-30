@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -553,16 +552,6 @@ var plainNamer = strings.NewReplacer("[", "(", "]", ")", "*", "", "`", "'", "\n"
 
 // plainName keeps a name from another tracker from turning into Markdown.
 func plainName(s string) string { return plainNamer.Replace(s) }
-
-// authorLineRe matches a first line authorLine wrote with a date.
-var authorLineRe = regexp.MustCompile(`^\*\*([^*\n]+)\*\* · \d{4}-\d{2}-\d{2}\n\n`)
-
-// startsWithAuthorLine reports whether body already starts with an author
-// line naming author, as an earlier import of the same comment wrote it.
-func startsWithAuthorLine(body, author string) bool {
-	m := authorLineRe.FindStringSubmatch(body)
-	return m != nil && m[1] == strings.TrimSpace(plainName(author))
-}
 
 // authorLine is an imported comment's first line: its author, made plain,
 // and the date it was written (in its own zone, not UTC) when known. It is

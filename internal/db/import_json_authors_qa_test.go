@@ -62,8 +62,9 @@ func qaComments(t *testing.T, st *Store, ref string) []Comment {
 }
 
 // Three users import one another's copies in a ring and back to the start:
-// every comment ends with exactly one first line naming its original author
-// (none for the first hop's own), its dates and its edited state.
+// each hop through a different user adds one first line naming who posted
+// the text there (none for the importer's own), and dates and the edited
+// state survive every hop.
 func TestQAImportJSONAuthorsRing(t *testing.T) {
 	st := newTestStore(t)
 	us := qaAuthorsUsers(t, st, "Linh", "Minh")
@@ -270,8 +271,8 @@ func TestQAImportJSONAuthorsStarNameGivesNoLine(t *testing.T) {
 	}
 }
 
-// Bodies that only look like an author line get one; the ones the regexp
-// takes as an author line get none.
+// Bodies that look like an author line, or nearly, are never trusted: each
+// gets a line naming its real author.
 func TestQAImportJSONAuthorsLookalikeBodies(t *testing.T) {
 	st := newTestStore(t)
 	admin := qaAuthorsUsers(t, st)[0]

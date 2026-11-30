@@ -157,3 +157,21 @@ func TestImportJSONKeepsIssueDatesAndCommentAuthors(t *testing.T) {
 		t.Fatal("refused import created the project")
 	}
 }
+
+// The batch importer, which shares authorLine, also writes no line for an
+// author name with nothing left to show, rather than an empty bold one.
+func TestBatchImportSkipsEmptyAuthorLine(t *testing.T) {
+	st, admin, _ := importFixture(t)
+	b := &ImportBatch{Source: "qa", Issues: []ImportIssue{{
+		ExternalID: "1", Title: "t",
+		Comments: []ImportComment{{ExternalID: "c", Author: "**", Body: "hello"}},
+	}}}
+	if _, err := st.ImportIssues(admin.ID, "DEV", b, false); err != nil {
+		t.Fatal(err)
+	}
+	iss, _ := st.GetIssue("DEV-1")
+	cs, _ := st.ListComments(iss.ID)
+	if len(cs) != 1 || cs[0].Body != "hello" {
+		t.Fatalf("comments: %+v", cs)
+	}
+}
