@@ -55,6 +55,9 @@ func (c sseClient) wants(ev Event) bool {
 type SSEHub struct {
 	mu      sync.Mutex
 	clients map[chan Event]sseClient
+	// stillValid, if set, checks the request's credential again once its
+	// stream is registered (see ServeHTTP).
+	stillValid func(*http.Request) bool
 }
 
 func NewSSEHub() *SSEHub {
@@ -167,6 +170,12 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ch, unsub := h.subscribe(c)
 	defer unsub()
+	// The credential was checked before the stream was registered. A
+	// revocation in between found nothing to close, so check again now:
+	// any later revocation finds the stream.
+	if h.stillValid != nil && !h.stillValid(r) {
+		return
+	}
 
 	fmt.Fprintf(w, "event: connected\ndata: {\"ok\":true}\n\n")
 	flusher.Flush()

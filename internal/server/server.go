@@ -62,6 +62,10 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 		mux:        http.NewServeMux(),
 		logins:     newLoginLimiter(),
 	}
+	s.hub.stillValid = func(r *http.Request) bool {
+		_, _, err := s.authenticateRequest(r)
+		return err == nil
+	}
 	s.routes()
 	return s, nil
 }
