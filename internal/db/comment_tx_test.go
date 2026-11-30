@@ -9,7 +9,9 @@ import (
 func TestAddCommentIsAtomic(t *testing.T) {
 	st := newTestStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
-	st.CreateProject("DEV", "Dev", "")
+	if _, err := st.CreateProject("DEV", "Dev", ""); err != nil {
+		t.Fatal(err)
+	}
 	iss, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +28,9 @@ func TestAddCommentIsAtomic(t *testing.T) {
 		t.Fatal("AddComment succeeded although linking the upload failed")
 	}
 	var n int
-	st.db.QueryRow(`SELECT COUNT(*) FROM comments`).Scan(&n)
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM comments`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatalf("%d comment(s) saved by a failed AddComment", n)
 	}
@@ -39,13 +43,20 @@ func TestAddCommentIsAtomic(t *testing.T) {
 func TestUpdateCommentIsAtomic(t *testing.T) {
 	st := newTestStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
-	st.CreateProject("DEV", "Dev", "")
-	st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "x"})
+	if _, err := st.CreateProject("DEV", "Dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "x"}); err != nil {
+		t.Fatal(err)
+	}
 	cm, err := st.AddComment(admin.ID, "DEV-1", "first")
 	if err != nil {
 		t.Fatal(err)
 	}
-	att, _ := st.CreateAttachment(admin.ID, "", "a.png", "image/png", "a.png", 5)
+	att, err := st.CreateAttachment(admin.ID, "", "a.png", "image/png", "a.png", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.db.Exec(`CREATE TRIGGER fail_link BEFORE UPDATE ON attachments BEGIN SELECT RAISE(ABORT, 'link failed'); END`); err != nil {
 		t.Fatal(err)
 	}
