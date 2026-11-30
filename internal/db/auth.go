@@ -543,13 +543,18 @@ func (s *Store) setPassword(userID, next, keepSession string) error {
 	return tx.Commit()
 }
 
-// otherActiveAdmins counts enabled admins other than userID.
-func (s *Store) otherActiveAdmins(userID string) (int, error) {
+// keepsAnAdmin fails a transaction that left no enabled admin. It runs after
+// the change, in the same transaction, so two concurrent removals cannot both
+// pass (the store has one connection: a transaction holds off every other).
+func keepsAnAdmin(tx *sql.Tx) error {
 	var n int
-	err := s.db.QueryRow(
-		`SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL AND id != ?`, userID,
-	).Scan(&n)
-	return n, err
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: cannot remove the last active admin", ErrValidation)
+	}
+	return nil
 }
 
 type UpdateUserInput struct {
@@ -564,23 +569,15 @@ func (s *Store) UpdateUser(actorID, userID string, in UpdateUserInput) (*User, e
 	if actorID == userID {
 		return nil, fmt.Errorf("%w: you cannot change your own role or status", ErrValidation)
 	}
-	u, err := s.getUser(userID)
-	if err != nil {
+	if _, err := s.getUser(userID); err != nil {
 		return nil, err
 	}
 	if in.Role != nil && *in.Role != "admin" && *in.Role != "member" {
 		return nil, fmt.Errorf("%w: role must be admin or member", ErrValidation)
 	}
-	losesAdmin := u.Role == "admin" && ((in.Role != nil && *in.Role != "admin") || (in.Disabled != nil && *in.Disabled))
-	if losesAdmin {
-		n, err := s.otherActiveAdmins(userID)
-		if err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			return nil, fmt.Errorf("%w: cannot remove the last active admin", ErrValidation)
-		}
-	}
+	// From the request alone, not from u: u was read outside the transaction,
+	// and the user may have been made an admin since.
+	losesAdmin := (in.Role != nil && *in.Role != "admin") || (in.Disabled != nil && *in.Disabled)
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -604,6 +601,11 @@ func (s *Store) UpdateUser(actorID, userID string, in UpdateUserInput) (*User, e
 			return nil, err
 		}
 	}
+	if losesAdmin {
+		if err := keepsAnAdmin(tx); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -616,26 +618,24 @@ func (s *Store) DeleteUser(actorID, userID string) error {
 	if actorID == userID {
 		return fmt.Errorf("%w: you cannot delete yourself", ErrValidation)
 	}
-	u, err := s.getUser(userID)
+	if _, err := s.getUser(userID); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	if u.Role == "admin" && u.DisabledAt == nil {
-		n, err := s.otherActiveAdmins(userID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return fmt.Errorf("%w: cannot remove the last active admin", ErrValidation)
-		}
-	}
-	if _, err := s.db.Exec(`DELETE FROM users WHERE id = ?`, userID); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM users WHERE id = ?`, userID); err != nil {
 		if strings.Contains(strings.ToUpper(err.Error()), "FOREIGN KEY") {
 			return fmt.Errorf("%w: user has issues, comments or activity; disable the account instead", ErrConflict)
 		}
 		return err
 	}
-	return nil
+	if err := keepsAnAdmin(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteInvite revokes an unused invite. Used invites are kept as a record.
