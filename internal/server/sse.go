@@ -92,7 +92,11 @@ func (h *SSEHub) Broadcast(eventType, projectID string, payload any) {
 		select {
 		case ch <- ev:
 		default:
-			// Drop if slow client buffer is full; client can re-sync.
+			// The client is too slow and would miss this event. End its
+			// stream instead: it reconnects, and the web UI reloads once on
+			// every reconnect, so nothing stays out of date.
+			delete(h.clients, ch)
+			close(ch)
 		}
 	}
 }
