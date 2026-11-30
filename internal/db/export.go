@@ -1,6 +1,7 @@
 package db
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -126,8 +127,20 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 	if b == nil || b.Project.Key == "" || b.Project.Name == "" {
 		return nil, fmt.Errorf("%w: invalid export bundle", ErrValidation)
 	}
-	// Refuse what CreateIssue would refuse, naming the issue.
+	// Refuse what CreateIssue and AddComment would refuse, naming the issue.
+	idents := map[string]bool{}
 	for _, ei := range b.Issues {
+		idents[ei.Identifier] = true
+	}
+	for _, ei := range b.Issues {
+		if p := ei.ParentIdent; p != "" && (p == ei.Identifier || !idents[p]) {
+			return nil, fmt.Errorf("%w: issue %s has parent %q, which is not another issue of the bundle", ErrValidation, ei.Identifier, p)
+		}
+		for _, cm := range ei.Comments {
+			if strings.TrimSpace(cm.Body) == "" {
+				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
+			}
+		}
 		if strings.TrimSpace(ei.Title) == "" {
 			return nil, fmt.Errorf("%w: issue %s has no title", ErrValidation, ei.Identifier)
 		}
@@ -267,7 +280,9 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 	// project again so a fixed bundle can be imported under the same key.
 	defer func() {
 		if err != nil {
-			_, _, _ = s.DeleteProject(proj.ID)
+			if _, _, delErr := s.DeleteProject(proj.ID); delErr != nil {
+				err = errors.Join(err, fmt.Errorf("removing the half-imported project %s: %w", proj.Key, delErr))
+			}
 		}
 	}()
 
