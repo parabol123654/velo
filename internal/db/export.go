@@ -140,6 +140,9 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			if strings.TrimSpace(cm.Body) == "" {
 				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
 			}
+			if !cm.CreatedAt.IsZero() && !storableTime(cm.CreatedAt) {
+				return nil, fmt.Errorf("%w: a comment on %s has created_at outside the years 0 to 9999 in UTC", ErrValidation, ei.Identifier)
+			}
 		}
 		if strings.TrimSpace(ei.Title) == "" {
 			return nil, fmt.Errorf("%w: issue %s has no title", ErrValidation, ei.Identifier)
@@ -397,8 +400,17 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 		}
 		identMap[ei.Identifier] = iss.Identifier
 		for _, cm := range ei.Comments {
-			if _, err := s.AddComment(actorID, iss.ID, cm.Body); err != nil {
+			c, err := s.AddComment(actorID, iss.ID, cm.Body)
+			if err != nil {
 				return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
+			}
+			// Keep the exported date, as updated time too so it does not
+			// show as edited; a bundle without one keeps the import time.
+			if !cm.CreatedAt.IsZero() {
+				at := cm.CreatedAt.UTC()
+				if _, err := s.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, at, at, c.ID); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
