@@ -37,9 +37,11 @@ func checklistItems(lines []string) []checklistItem {
 
 // SetChecklistItem checks or unchecks one task in a Markdown description. The
 // task is chosen by 1-based index, or by text: an exact match (ignoring case)
-// wins, otherwise the text must be part of exactly one task. It returns the
-// new description and the task's text.
-func SetChecklistItem(description, text string, index int, checked bool) (string, string, error) {
+// wins, otherwise the text must be part of exactly one task. With an index,
+// expect (if given) is the text that task must have, ignoring case, so a
+// client working from an old copy of the description never ticks another
+// task. It returns the new description and the task's text.
+func SetChecklistItem(description, text string, index int, expect string, checked bool) (string, string, error) {
 	lines := strings.Split(description, "\n")
 	items := checklistItems(lines)
 	if len(items) == 0 {
@@ -47,11 +49,17 @@ func SetChecklistItem(description, text string, index int, checked bool) (string
 	}
 
 	var pick *checklistItem
+	if expect = strings.TrimSpace(expect); expect != "" && index <= 0 {
+		return "", "", fmt.Errorf("%w: expect needs an index", ErrValidation)
+	}
 	if index > 0 {
 		if index > len(items) {
 			return "", "", fmt.Errorf("%w: checklist has %d items, no item %d", ErrValidation, len(items), index)
 		}
 		pick = &items[index-1]
+		if expect != "" && strings.ToLower(pick.text) != strings.ToLower(expect) {
+			return "", "", fmt.Errorf("%w: item %d is now %q, not %q; the description changed", ErrValidation, index, pick.text, expect)
+		}
 	} else {
 		want := strings.ToLower(strings.TrimSpace(text))
 		if want == "" {
@@ -94,7 +102,7 @@ func SetChecklistItem(description, text string, index int, checked bool) (string
 
 // CheckItem sets one checklist item of an issue's description and records a
 // short activity ("checked: write tests") instead of the whole description.
-func (s *Store) CheckItem(actorID, ref, text string, index int, checked bool) (*Issue, error) {
+func (s *Store) CheckItem(actorID, ref, text string, index int, expect string, checked bool) (*Issue, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -104,7 +112,7 @@ func (s *Store) CheckItem(actorID, ref, text string, index int, checked bool) (*
 	if err != nil {
 		return nil, err
 	}
-	desc, item, err := SetChecklistItem(iss.Description, text, index, checked)
+	desc, item, err := SetChecklistItem(iss.Description, text, index, expect, checked)
 	if err != nil {
 		return nil, err
 	}

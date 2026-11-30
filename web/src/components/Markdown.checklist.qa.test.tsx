@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+// QA (fix/checklist-toggle-atomic): the target each rendered checkbox sends to
+// POST /api/issues/{ref}/checklist must name that same item on the server
+// (internal/db/checklist.go).
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MarkdownView, checklistTarget, type ChecklistTarget } from './Markdown';
+
+afterEach(cleanup);
+
+// Clicks every rendered checkbox and returns the targets sent.
+function targetsOf(content: string): ChecklistTarget[] {
+  const sent: ChecklistTarget[] = [];
+  render(<MarkdownView content={content} onToggleChecklist={(_, t) => sent.push(t)} />);
+  for (const box of screen.queryAllByRole('checkbox')) fireEvent.click(box);
+  cleanup();
+  return sent;
+}
+
+describe('checklistTarget QA', () => {
+  it('sends the raw Markdown text, not the rendered label', () => {
+    expect(targetsOf('- [ ] **deploy** to `prod`')).toEqual([{ index: 1, expect: '**deploy** to `prod`', checked: true }]);
+  });
+
+  it('handles * bullets, nesting and uppercase X', () => {
+    expect(targetsOf('* [ ] a\n    - [X] b\n\t* [x] c')).toEqual([
+      { index: 1, expect: 'a', checked: true },
+      { index: 2, expect: 'b', checked: false },
+      { index: 3, expect: 'c', checked: false },
+    ]);
+  });
+
+  it('shows a checkbox for task lines ending in \\r (CRLF text), which the server counts', () => {
+    // Pre-existing in the renderer: its (.*)$ does not match \r, so a CRLF
+    // description shows no boxes at all although the server has 2 items.
+    expect(targetsOf('- [ ] a\r\n- [ ] b\r\n')).toEqual([
+      { index: 1, expect: 'a', checked: true },
+      { index: 2, expect: 'b', checked: true },
+    ]);
+  });
+
+  it('a text that is a substring of another item names its own item', () => {
+    expect(targetsOf('- [ ] test\n- [ ] test docs')).toEqual([
+      { index: 1, expect: 'test', checked: true },
+      { index: 2, expect: 'test docs', checked: true },
+    ]);
+  });
+
+  it('duplicates differing only in case or surrounding spaces are told apart by index', () => {
+    expect(targetsOf('- [ ] Ship  \n- [ ] ship')).toEqual([
+      { index: 1, expect: 'Ship', checked: true },
+      { index: 2, expect: 'ship', checked: true },
+    ]);
+  });
+
+  it('counts the items after an indented fence and an unclosed fence like the server', () => {
+    const doc = '- [ ] x\n  ```\n- [ ] x\n  ```\n- [ ] x\n```\n- [ ] x';
+    // rendered: the 1st and 3rd lines-with-x outside fences
+    expect(targetsOf(doc)).toEqual([
+      { index: 1, expect: 'x', checked: true },
+      { index: 2, expect: 'x', checked: true },
+    ]);
+  });
+
+  it('every rendered checkbox gets a usable target (index >= 1 or text)', () => {
+    // JavaScript's \s matches a no-break space, Go's does not: the renderer
+    // shows a box the server does not count as an item.
+    for (const t of targetsOf(' - [ ] nbsp indented\n- [ ] nbsp after dash')) {
+      expect(t.index >= 1 && t.expect !== '').toBe(true);
+    }
+  });
+
+  it('names items the server lower-cases to the same text by index (Turkish dotted I)', () => {
+    // Go: strings.ToLower("İ") == "i"; JS: "İ".toLowerCase() == "i̇". A pick
+    // by text would make the server answer "matches several items".
+    expect(checklistTarget('- [ ] İ\n- [ ] i', 0, false)).toEqual({ index: 1, expect: 'İ', checked: true });
+  });
+});

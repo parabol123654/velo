@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Trash2, Plus, GitBranch, MessageSquare, Activity as ActivityIcon, Edit2, Check } from 'lucide-react';
 import {
   api,
@@ -52,6 +52,8 @@ export function IssueDrawer({
   const [linkTarget, setLinkTarget] = useState('');
   const [linkError, setLinkError] = useState('');
   const [checklistError, setChecklistError] = useState('');
+  const openRef = useRef(issueRef); // the issue open now, for replies that arrive late
+  openRef.current = issueRef;
   const [commentDraft, setCommentDraft] = useState('');
 
   const loadDetail = async (ref: string) => {
@@ -100,17 +102,21 @@ export function IssueDrawer({
   };
 
   // The server flips the item on its own copy, so a concurrent edit is kept.
-  // The item may be gone or duplicated on the server by now: then show why and
-  // reload, so the boxes match the server again.
+  // The item may be gone or changed on the server by now: then show why and
+  // reload, so the boxes match the server again. A reply for an issue that is
+  // no longer open is ignored.
   const checkItem = async (target: ChecklistTarget) => {
+    const ref = issueRef;
     try {
       const updated = await api.checkItem(issue.identifier, target);
+      if (openRef.current !== ref) return;
       setChecklistError('');
       setIssue(updated);
       setDescDraft(updated.description);
       const d = await api.getIssueDetail(updated.identifier);
       setActivities(d.activities);
     } catch (err) {
+      if (openRef.current !== ref) return;
       setChecklistError(err instanceof Error ? err.message : String(err));
       void loadDetail(issue.identifier);
     }

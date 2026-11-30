@@ -73,22 +73,22 @@ export function toggleChecklistLine(content: string, lineIdx: number, currentlyC
   return lines.join('\n');
 }
 
-// ChecklistTarget is the body of POST /api/issues/{ref}/checklist for one task line.
-export type ChecklistTarget = { item: string; checked: boolean } | { index: number; checked: boolean };
+// ChecklistTarget is the body of POST /api/issues/{ref}/checklist for one task
+// line: its 1-based index, and the text the server must still find there (so
+// a description changed meanwhile gives an error, never another item ticked).
+export type ChecklistTarget = { index: number; expect: string; checked: boolean };
 
-// checklistTarget names the task on lineIdx for the server: by its text when
-// that is unique, else by its 1-based index, counted with the server's rule
-// (internal/db/checklist.go: task lines outside code fences; [\t\f\r ] is
-// Go's \s, which unlike JavaScript's does not match Unicode spaces). An index
-// comes from this copy, so if lines were added above meanwhile it can name
-// another item; text, used whenever it is unique, does not have that problem.
-const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[[ xX]\]([^\n]*)$/; // [^\n]: Go's . also matches \r
+// serverTaskRe is the server's task line (internal/db/checklist.go):
+// [\t\f\r ] is Go's \s, which unlike JavaScript's does not match Unicode
+// spaces, and [^\n] is Go's ., which unlike JavaScript's matches \r.
+const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[([ xX])\]([^\n]*)$/;
 
+// checklistTarget names the task on lineIdx, counting task lines outside code
+// fences as the server does.
 export function checklistTarget(content: string, lineIdx: number, currentlyChecked: boolean): ChecklistTarget {
-  const checked = !currentlyChecked;
-  const texts: string[] = [];
   let index = 0;
-  let text = '';
+  let count = 0;
+  let expect = '';
   let inFence = false;
   content.split('\n').forEach((ln, i) => {
     if (ln.trim().startsWith('```')) {
@@ -97,11 +97,10 @@ export function checklistTarget(content: string, lineIdx: number, currentlyCheck
     }
     const m = inFence ? null : ln.match(serverTaskRe);
     if (!m) return;
-    texts.push(m[1].trim().toLowerCase());
-    if (i === lineIdx) [index, text] = [texts.length, m[1].trim()];
+    count++;
+    if (i === lineIdx) [index, expect] = [count, m[2].trim()];
   });
-  const unique = text !== '' && texts.filter((t) => t === text.toLowerCase()).length === 1;
-  return unique ? { item: text, checked } : { index, checked };
+  return { index, expect, checked: !currentlyChecked };
 }
 
 export function MarkdownView({
@@ -195,9 +194,10 @@ export function MarkdownView({
       continue;
     }
 
-    const taskMatch = line.match(/^(\s*[-*]\s+)\[([ xX])\]\s+(.*)$/);
-    if (taskMatch) {
-      const checked = taskMatch[2].toLowerCase() === 'x';
+    // A checkbox only for a line the server counts as a task (see serverTaskRe).
+    const taskMatch = line.match(serverTaskRe);
+    if (taskMatch && /^[\t\f\r ]/.test(taskMatch[2])) {
+      const checked = taskMatch[1].toLowerCase() === 'x';
       const lineIdx = i;
       blocks.push(
         <label
@@ -212,7 +212,7 @@ export function MarkdownView({
             className="mt-1 rounded border-zinc-400 dark:border-zinc-600 accent-indigo-500 cursor-pointer"
           />
           <span className={checked ? 'line-through text-zinc-400 dark:text-zinc-500' : 'text-zinc-800 dark:text-zinc-200'}>
-            {renderInline(taskMatch[3])}
+            {renderInline(taskMatch[2].trim())}
           </span>
         </label>
       );

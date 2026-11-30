@@ -57,7 +57,7 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   const cm = path.match(/^\/api\/issues\/(DEV-\d+)\/checklist$/);
   if (cm && method === 'POST') {
     const cur = issues.find((i) => i.identifier === cm[1])!;
-    if (!cur.description.includes((body as { item?: string }).item ?? ''))
+    if (!cur.description.includes((body as { expect?: string }).expect ?? ''))
       return json(400, { error: 'validation error: no checklist item matches' });
     return json(200, cur);
   }
@@ -202,7 +202,8 @@ describe('issue drawer checklist', () => {
     await userEvent.click(await screen.findByRole('checkbox', { name: 'deploy' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.url === '/api/issues/DEV-2/checklist')?.body).toEqual({
-        item: 'deploy',
+        index: 2,
+        expect: 'deploy',
         checked: true,
       })
     );
@@ -320,5 +321,121 @@ describe('theme', () => {
     await next();
     expect(localStorage.getItem('velo-theme')).toBeNull();
     expect(screen.getByRole('button', { name: 'System theme' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+// QA (fix/checklist-toggle-atomic): attacks on the drawer's checklist call.
+describe('issue drawer checklist QA', () => {
+  // The server's rule (internal/db/checklist.go): by index (refused when the
+  // item there no longer has the expected text), else exact text first
+  // (ignoring case), else a unique substring.
+  function serverTick(desc: string, body: { item?: string; index?: number; expect?: string; checked: boolean }) {
+    const lines = desc.split('\n');
+    const items = lines.flatMap((ln, i) => {
+      const m = ln.match(/^(\s*[-*]\s+)\[([ xX])\](.*)$/);
+      return m ? [{ i, text: m[3].trim() }] : [];
+    });
+    let pick: { i: number; text: string } | undefined;
+    if (body.index) {
+      pick = items[body.index - 1];
+      if (pick && body.expect && pick.text.toLowerCase() !== body.expect.toLowerCase()) pick = undefined;
+    } else {
+      const want = (body.item ?? '').trim().toLowerCase();
+      const exact = items.filter((it) => it.text.toLowerCase() === want);
+      const partial = items.filter((it) => it.text.toLowerCase() !== want && it.text.toLowerCase().includes(want));
+      const matches = exact.length ? exact : partial;
+      if (matches.length === 1) pick = matches[0];
+    }
+    if (!pick) return null;
+    lines[pick.i] = lines[pick.i].replace(/\[[ xX]\]/, body.checked ? '[x]' : '[ ]');
+    return lines.join('\n');
+  }
+
+  it('does not tick a different item when the clicked one was removed meanwhile', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy\n- [ ] deploy docs' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://velo.test');
+        if (url.pathname === '/api/issues/DEV-2/checklist' && init?.method === 'POST') {
+          const body = JSON.parse(String(init.body));
+          calls.push({ method: 'POST', url: url.pathname, body });
+          const next = serverTick(issues[1].description, body);
+          if (next === null) return json(400, { error: 'validation error: no checklist item matches' });
+          issues[1] = { ...issues[1], description: next };
+          return json(200, issues[1]);
+        }
+        return fakeFetch(input, init);
+      })
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    const box = await screen.findByRole('checkbox', { name: 'deploy' });
+    issues[1] = { ...issues[1], description: '- [ ] deploy docs' }; // an agent removed "deploy" meanwhile
+    await userEvent.click(box);
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/issues/DEV-2/checklist')).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    // SPEC: "show the server's error and reload if the item is gone". The user
+    // ticked "deploy"; "deploy docs" must not be ticked in its place.
+    expect(issues[1].description).toBe('- [ ] deploy docs');
+  });
+
+  it('a slow failing tick does not pull the old issue back into the drawer after switching', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    issues[2] = { ...issues[2], description: '- [ ] charlie task' };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://velo.test');
+        if (url.pathname === '/api/issues/DEV-2/checklist') {
+          calls.push({ method: 'POST', url: url.pathname });
+          await gate;
+          return json(400, { error: 'validation error: no checklist item matches "deploy"' });
+        }
+        return fakeFetch(input, init);
+      })
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}'); // Bravo
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'deploy' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/issues/DEV-2/checklist')).toBe(true));
+    fireEvent.click(card('Charlie')); // open another issue while the tick is in flight
+    await screen.findByRole('checkbox', { name: 'charlie task' });
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByText(/no checklist item matches/)).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'deploy' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
+  });
+
+  it('a slow successful tick does not pull the old issue back into the drawer after switching', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] deploy' };
+    issues[2] = { ...issues[2], description: '- [ ] charlie task' };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://velo.test');
+        if (url.pathname === '/api/issues/DEV-2/checklist') {
+          calls.push({ method: 'POST', url: url.pathname });
+          await gate;
+          return json(200, { ...issues[1], description: '- [x] deploy' });
+        }
+        return fakeFetch(input, init);
+      })
+    );
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'deploy' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/issues/DEV-2/checklist')).toBe(true));
+    fireEvent.click(card('Charlie'));
+    await screen.findByRole('checkbox', { name: 'charlie task' });
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByRole('checkbox', { name: 'deploy' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'charlie task' })).toBeTruthy();
   });
 });
