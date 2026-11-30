@@ -60,12 +60,30 @@ func TestImportJSONKeepsCommentDates(t *testing.T) {
 		}
 	}
 
+	// A bundle written by hand: a date in another zone is stored in UTC, and
+	// a comment with no date keeps the import time; neither shows as edited.
+	hand := &ExportBundle{Project: Project{Key: "HAND", Name: "Hand"}, Issues: []ExportIssue{{Identifier: "H-1", Title: "t"}}}
+	hand.Issues[0].Comments = append(hand.Issues[0].Comments, back.Issues[0].Comments[0], back.Issues[0].Comments[0])
+	hand.Issues[0].Comments[0].CreatedAt = time.Date(2024, 3, 2, 17, 0, 0, 0, time.FixedZone("ICT", 7*3600))
+	hand.Issues[0].Comments[1].CreatedAt = time.Time{}
+	if _, err := st.ImportProjectJSON(admin.ID, hand); err != nil {
+		t.Fatalf("hand-written bundle: %v", err)
+	}
+	h, _ := st.GetIssue("HAND-1")
+	hc, _ := st.ListComments(h.ID)
+	if len(hc) != 2 || !hc[0].CreatedAt.Equal(old) || hc[0].CreatedAt.Location() != time.UTC || !hc[0].UpdatedAt.Equal(hc[0].CreatedAt) {
+		t.Fatalf("dated comment in another zone: %+v", hc)
+	}
+	if hc[1].CreatedAt.Before(time.Now().Add(-time.Minute)) || !hc[1].UpdatedAt.Equal(hc[1].CreatedAt) {
+		t.Fatalf("undated comment: %+v", hc[1])
+	}
+
 	bad := back
 	bad.Project.Key = "BAD"
 	bad.Issues = []ExportIssue{back.Issues[0]}
 	bad.Issues[0].Comments = append(bad.Issues[0].Comments[:0:0], back.Issues[0].Comments...)
 	bad.Issues[0].Comments[1].CreatedAt = time.Date(0, 1, 1, 0, 0, 0, 0, time.FixedZone("", 3600))
-	if _, err := st.ImportProjectJSON(admin.ID, &bad); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "SRC-1") {
+	if _, err := st.ImportProjectJSON(admin.ID, &bad); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "comment 2 on SRC-1") {
 		t.Fatalf("comment date before year 0 in UTC: want a validation error naming SRC-1, got %v", err)
 	}
 	if _, err := st.GetProject("BAD"); err == nil {

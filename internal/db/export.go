@@ -136,12 +136,12 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 		if p := ei.ParentIdent; p != "" && (p == ei.Identifier || !idents[p]) {
 			return nil, fmt.Errorf("%w: issue %s has parent %q, which is not another issue of the bundle", ErrValidation, ei.Identifier, p)
 		}
-		for _, cm := range ei.Comments {
+		for i, cm := range ei.Comments {
 			if strings.TrimSpace(cm.Body) == "" {
 				return nil, fmt.Errorf("%w: a comment on %s has no text", ErrValidation, ei.Identifier)
 			}
 			if !cm.CreatedAt.IsZero() && !storableTime(cm.CreatedAt) {
-				return nil, fmt.Errorf("%w: a comment on %s has created_at outside the years 0 to 9999 in UTC", ErrValidation, ei.Identifier)
+				return nil, fmt.Errorf("%w: comment %d on %s has created_at outside the years 0 to 9999 in UTC", ErrValidation, i+1, ei.Identifier)
 			}
 		}
 		if strings.TrimSpace(ei.Title) == "" {
@@ -409,7 +409,7 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			if !cm.CreatedAt.IsZero() {
 				at := cm.CreatedAt.UTC()
 				if _, err := s.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, at, at, c.ID); err != nil {
-					return nil, err
+					return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
 				}
 			}
 		}
