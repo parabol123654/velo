@@ -126,6 +126,14 @@ func (s *Store) ImportIssues(actorID, projectRef string, b *ImportBatch, dryRun 
 	return im.res, nil
 }
 
+// storableTime reports whether t can be stored and read back: the SQLite
+// driver writes Time.String and cannot parse a year outside 0..9999 in UTC,
+// so such a date would break every list that includes the row.
+func storableTime(t time.Time) bool {
+	y := t.UTC().Year()
+	return y >= 0 && y <= 9999
+}
+
 // checkImportBatch checks what needs no database.
 func checkImportBatch(b *ImportBatch) error {
 	bad := func(format string, args ...any) error {
@@ -165,6 +173,8 @@ func checkImportBatch(b *ImportBatch) error {
 			return bad("%s: priority must be between 0 and 4", id)
 		case it.StateCategory != "" && !validStateCategories[it.StateCategory]:
 			return bad("%s: unknown state category %q", id, it.StateCategory)
+		case !storableTime(it.CreatedAt):
+			return bad("%s: created_at must be between the years 0 and 9999 in UTC", id)
 		}
 		issues[id] = true
 		for _, l := range it.Labels {
@@ -183,6 +193,8 @@ func checkImportBatch(b *ImportBatch) error {
 				return bad("%s: comment %s appears twice", id, cid)
 			case strings.TrimSpace(c.Body) == "":
 				return bad("%s: comment %s has no body", id, cid)
+			case !storableTime(c.CreatedAt):
+				return bad("%s: comment %s: created_at must be between the years 0 and 9999 in UTC", id, cid)
 			}
 			comments[cid] = true
 		}
@@ -618,8 +630,9 @@ func (im *importer) addComments(it ImportIssue) error {
 			body = header + "\n\n" + body
 		}
 		cid := newID()
+		// updated_at = created_at: an imported comment is not an edited one.
 		if _, err := im.tx.Exec(`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			cid, iss.ID, im.actorID, body, im.s.via, created, now); err != nil {
+			cid, iss.ID, im.actorID, body, im.s.via, created, created); err != nil {
 			return err
 		}
 		if _, err := im.tx.Exec(`INSERT INTO import_refs (project_id, source, external_id, comment_id, created_at) VALUES (?, ?, ?, ?, ?)`,
