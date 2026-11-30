@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -38,21 +39,30 @@ func openStream(t *testing.T, ts *httptest.Server, header http.Header) *bufio.Re
 
 func bearer(tok string) http.Header { return http.Header{"Authorization": {"Bearer " + tok}} }
 
+// streamEnded holds, per stream, the channel its one reader goroutine
+// closes when the server ends the stream. One reader per stream: two
+// goroutines reading the same bufio.Reader would race.
+var streamEnded sync.Map // *bufio.Reader -> chan struct{}
+
 // streamEnds reports whether the server ends the stream within a second.
 // Events and keepalives before the end are skipped.
 func streamEnds(rd *bufio.Reader) bool {
-	done := make(chan error, 1)
-	go func() {
-		for {
-			if _, err := rd.ReadString('\n'); err != nil {
-				done <- err
-				return
+	done := make(chan struct{})
+	if ch, loaded := streamEnded.LoadOrStore(rd, done); loaded {
+		done = ch.(chan struct{})
+	} else {
+		go func() {
+			defer close(done)
+			for {
+				if _, err := rd.ReadString('\n'); err != nil {
+					return
+				}
 			}
-		}
-	}()
+		}()
+	}
 	select {
-	case err := <-done:
-		return err != nil
+	case <-done:
+		return true
 	case <-time.After(time.Second):
 		return false
 	}
