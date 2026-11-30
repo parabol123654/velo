@@ -25,6 +25,8 @@ Check every item that the diff touches.
 10. **MCP and CLI**: new tools or commands have tests, tool descriptions are clear enough for an agent to use correctly, errors say what went wrong. Agents only know what the description tells them.
 11. **Simplicity (Karpathy)**: no needless abstraction, no dependency without a stated reason, no edits outside the task. Small diffs are easier to trust and to revert.
 12. **Docs**: SPEC.md and README.md match the new behavior. SPEC.md is what the next contributor reads.
+13. **Security**: secrets and tokens compared in constant time, and login takes as long for an unknown email as for a wrong password; Markdown and HTML escaped; uploads checked for type and size; the GitHub webhook signature verified; rate limits kept. For a diff that touches auth, tokens, uploads or the webhook, also suggest running `/security-review`.
+14. **Tests kept honest**: no test deleted, skipped (`t.Skip`, `it.skip`) or loosened to make the build green, unless the PR says why the old expectation was wrong.
 
 ## Severity
 
