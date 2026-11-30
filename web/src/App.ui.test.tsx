@@ -55,7 +55,12 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     return json(200, { ...cur, ...(body as object) });
   }
   const cm = path.match(/^\/api\/issues\/(DEV-\d+)\/checklist$/);
-  if (cm && method === 'POST') return json(200, issues.find((i) => i.identifier === cm[1])!);
+  if (cm && method === 'POST') {
+    const cur = issues.find((i) => i.identifier === cm[1])!;
+    if (!cur.description.includes((body as { item?: string }).item ?? ''))
+      return json(400, { error: 'validation error: no checklist item matches' });
+    return json(200, cur);
+  }
   if (m && url.searchParams.get('detail')) {
     const cur = issues.find((i) => i.identifier === m[1])!;
     return json(200, { issue: cur, comments: [], activities: [] });
@@ -202,6 +207,17 @@ describe('issue drawer checklist', () => {
       })
     );
     expect(patches()).toEqual([]);
+  });
+
+  it('shows the error and reloads the issue when the item is gone on the server', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] write tests\n- [ ] deploy' };
+    await renderBoard();
+    await userEvent.keyboard('j{Enter}'); // the second issue
+    const box = await screen.findByRole('checkbox', { name: 'deploy' });
+    issues[1] = { ...issues[1], description: '- [ ] write tests' }; // an agent removed it meanwhile
+    await userEvent.click(box);
+    expect(await screen.findByText(/no checklist item matches/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'deploy' })).toBeNull());
   });
 });
 

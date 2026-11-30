@@ -78,23 +78,28 @@ export type ChecklistTarget = { item: string; checked: boolean } | { index: numb
 
 // checklistTarget names the task on lineIdx for the server: by its text when
 // that is unique, else by its 1-based index, counted with the server's rule
-// (internal/db/checklist.go: task lines outside code fences).
+// (internal/db/checklist.go: task lines outside code fences; [\t\f\r ] is
+// Go's \s, which unlike JavaScript's does not match Unicode spaces). An index
+// comes from this copy, so if lines were added above meanwhile it can name
+// another item; text, used whenever it is unique, does not have that problem.
+const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[[ xX]\](.*)$/;
+
 export function checklistTarget(content: string, lineIdx: number, currentlyChecked: boolean): ChecklistTarget {
   const checked = !currentlyChecked;
   const texts: string[] = [];
   let index = 0;
+  let text = '';
   let inFence = false;
   content.split('\n').forEach((ln, i) => {
     if (ln.trim().startsWith('```')) {
       inFence = !inFence;
       return;
     }
-    const m = inFence ? null : ln.match(/^(\s*[-*]\s+)\[([ xX])\](.*)$/);
+    const m = inFence ? null : ln.match(serverTaskRe);
     if (!m) return;
-    texts.push(m[3].trim().toLowerCase());
-    if (i === lineIdx) index = texts.length;
+    texts.push(m[1].trim().toLowerCase());
+    if (i === lineIdx) [index, text] = [texts.length, m[1].trim()];
   });
-  const text = content.split('\n')[lineIdx]?.match(/^\s*[-*]\s+\[[ xX]\](.*)$/)?.[1].trim() ?? '';
   const unique = text !== '' && texts.filter((t) => t === text.toLowerCase()).length === 1;
   return unique ? { item: text, checked } : { index, checked };
 }

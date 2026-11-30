@@ -51,6 +51,7 @@ export function IssueDrawer({
   const [linkKind, setLinkKind] = useState<LinkKind>('blocks');
   const [linkTarget, setLinkTarget] = useState('');
   const [linkError, setLinkError] = useState('');
+  const [checklistError, setChecklistError] = useState('');
   const [commentDraft, setCommentDraft] = useState('');
 
   const loadDetail = async (ref: string) => {
@@ -98,12 +99,20 @@ export function IssueDrawer({
   };
 
   // The server flips the item on its own copy, so a concurrent edit is kept.
+  // The item may be gone or duplicated on the server by now: then show why and
+  // reload, so the boxes match the server again.
   const checkItem = async (target: ChecklistTarget) => {
-    const updated = await api.checkItem(issue.identifier, target);
-    setIssue(updated);
-    setDescDraft(updated.description);
-    const d = await api.getIssueDetail(updated.identifier);
-    setActivities(d.activities);
+    try {
+      const updated = await api.checkItem(issue.identifier, target);
+      setChecklistError('');
+      setIssue(updated);
+      setDescDraft(updated.description);
+      const d = await api.getIssueDetail(updated.identifier);
+      setActivities(d.activities);
+    } catch (err) {
+      setChecklistError(err instanceof Error ? err.message : String(err));
+      void loadDetail(issue.identifier);
+    }
   };
 
   const toggleLabel = async (labelId: string) => {
@@ -378,6 +387,7 @@ export function IssueDrawer({
                   content={issue.description}
                   onToggleChecklist={(_, target) => void checkItem(target)}
                 />
+                {checklistError && <p className="mt-1 text-xs text-rose-500">{checklistError}</p>}
               </div>
             )}
           </div>
