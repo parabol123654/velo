@@ -15,7 +15,7 @@ import (
 // inline, not one guessed from the file name: an .svg uploaded as image/png
 // must not reach the browser as image/svg+xml.
 func TestInlineAttachmentKeepsItsCheckedType(t *testing.T) {
-	ts, _ := newTestServer(t)
+	ts, srv := newTestServer(t)
 	_, body := call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
 	admin := sessionOf(t, body)
 
@@ -53,5 +53,18 @@ func TestInlineAttachmentKeepsItsCheckedType(t *testing.T) {
 	ct, cd := resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition")
 	if cd == "" && ct != "image/png" {
 		t.Fatalf("served inline as %q; only the checked type image/png may be served inline", ct)
+	}
+
+	// A real PNG still shows inline, as image/png.
+	_, pngURL, _ := upload(t, ts.URL, srv, admin, "")
+	req, _ = http.NewRequest("GET", ts.URL+pngURL, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ct, cd := resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"); cd != "" || ct != "image/png" {
+		t.Fatalf("a PNG is served as %q with disposition %q, want inline image/png", ct, cd)
 	}
 }
