@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func priorityLabel(p int) string {
@@ -844,7 +845,9 @@ func (s *Store) UpdateComment(actor *User, id, body string) (*Comment, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, nowUTC(), id); err != nil {
+	// Not truncated to the second like nowUTC, so an edit within the second
+	// the comment was written still differs from created_at (shown as edited).
+	if _, err := s.db.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, time.Now().UTC(), id); err != nil {
 		return nil, err
 	}
 	if err := linkAttachments(s.db, actor.ID, cm.IssueID, body); err != nil {
