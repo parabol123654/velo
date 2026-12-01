@@ -1,5 +1,7 @@
 # Velo
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/parabol123654/velo)](https://m8ven.ai/mcp/parabol123654/velo?s=readme)
+
 A small, self-hosted issue tracker for individuals, small teams and their coding agents. One binary (~12 MB, web UI embedded), one SQLite file, no external services.
 
 - Projects with `DEV-1` style keys, sub-issues, labels, priorities, cycles (sprints) and `blocks` links.
