@@ -108,8 +108,19 @@ func writeErr(w http.ResponseWriter, err error) {
 
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := dec.Decode(dst); err != nil {
+	if err := decodeOne(dec, dst); err != nil {
 		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
+	}
+	return nil
+}
+
+// decodeOne decodes one JSON value and refuses anything after it.
+func decodeOne(dec *json.Decoder, dst any) error {
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("unexpected data after the JSON value")
 	}
 	return nil
 }
@@ -520,7 +531,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	// must not leave a token for every project with write access.
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
+	if err := decodeOne(dec, &body); err != nil {
 		writeErr(w, fmt.Errorf("%w: invalid token request: %v", db.ErrValidation, err))
 		return
 	}

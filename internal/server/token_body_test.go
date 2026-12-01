@@ -21,7 +21,7 @@ func TestTokenAndInviteRefuseBadBodies(t *testing.T) {
 	if toks, _ := srv.store.ListAPITokens(users[0].ID); len(toks) != 0 {
 		t.Fatalf("refused requests created %d tokens", len(toks))
 	}
-	for _, b := range []string{`{"role":5}`, `not json`, ``} {
+	for _, b := range []string{`{"role":5}`, `not json`, ``, `{"role":"member"} {"role":"admin"}`} {
 		if code, out := call(t, "POST", ts.URL+"/api/invites", admin, b); code != http.StatusBadRequest {
 			t.Errorf("invite body %q: %d %s, want 400", b, code, out)
 		}
