@@ -100,9 +100,14 @@ Each event belongs to a project (user events to none); a project-restricted toke
 
 ## Known gaps
 
-Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed.
+Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed. Gaps 2–6 come from a review of commit `c33be27`, each confirmed by a failing test on `c727fb2` (2026-12-01).
 
 1. **JSON export leaves out assignees.** `ExportIssue` has no assignee, so after a JSON export and import every issue is unassigned. Done when: the bundle carries each issue's assignee by email, and import assigns an enabled user with that email (otherwise leaves it unassigned and says so), as the batch importer does.
+2. **A 500 shows the internal error.** `writeErr` sends `err.Error()` for every status, so a 500 can carry a database or library message (a long password gives `bcrypt: password length exceeds 72 bytes`). Done when: a 500 body is `{"error":"internal server error"}` and the error is logged instead; other statuses keep their message.
+3. **Responses have no security headers.** Done when: every response, the SPA included, has `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin` (attachments keep their own CSP).
+4. **A password longer than 72 bytes is a 500.** bcrypt refuses it, and `validatePassword` has no upper limit. Done when: setup, user creation, password change and admin reset answer 400 for a password over 72 bytes.
+5. **MCP and client gaps.** `check_item` and `client.CheckItem` cannot send `expect`; a line that is not JSON gets no `-32700` reply; `resources/read` answers `-32002` (not found) for every API error, a 500 or 403 included; `client.ExportProject` uses the 15-second client, so a large export times out. Done when: `expect` is an optional `check_item` argument passed through the client, a non-JSON line gets `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,...}}` and the next line is served, `resources/read` answers `-32603` except for not found, and export uses the 10-minute client as import does.
+6. **A cycle test depends on today's date.** `internal/mcp/cycle_qa_test.go` asserts the `update_cycle` reply does not contain `2026-12-14`, which `created_at` will contain on that day. Done when: it compares the cycle's fields, not the whole text.
 
 ## Next
 
