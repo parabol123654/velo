@@ -1266,7 +1266,9 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Open before setting headers, so an error is a plain JSON reply.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Open before the download headers, so an error is a plain JSON reply.
 	// ServeContent, not ServeFile: ServeFile redirects a path ending in
 	// /index.html, which made an upload with that name unreachable.
 	f, err := os.Open(filepath.Join(s.uploadsDir, att.StorageName))
@@ -1284,8 +1286,6 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if inlineImage(att.ContentType) {
 		// The type that made it safe inline, not one ServeFile would guess
 		// from the file name (an .svg uploaded as image/png).
