@@ -155,7 +155,7 @@ func TestQATimelineRapidActivitiesListInWriteOrder(t *testing.T) {
 			return err
 		}},
 		{"link", func() error { _, _, err := st.LinkIssues(q.admin.ID, a.Identifier, "blocks", b.Identifier); return err }},
-		{"checklist", func() error { _, err := st.CheckItem(q.admin.ID, a.Identifier, "api", 0, true); return err }},
+		{"checklist", func() error { _, err := st.CheckItem(q.admin.ID, a.Identifier, "api", 0, "", true); return err }},
 		{"claim", func() error { _, err := st.ClaimIssue(q.admin.ID, a.Identifier); return err }},
 		{"labels", func() error {
 			ids := []string{lbl.ID}
