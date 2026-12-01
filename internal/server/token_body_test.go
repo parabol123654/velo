@@ -13,7 +13,7 @@ func TestTokenAndInviteRefuseBadBodies(t *testing.T) {
 	_, body := call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
 	admin := sessionOf(t, body)
 	users, _ := srv.store.ListUsers()
-	for _, b := range []string{`{"name":"x","projects":"WEB"}`, `{"name":"x","access":5}`, `not json`, ``} {
+	for _, b := range []string{`{"name":"x","projects":"WEB"}`, `{"name":"x","access":5}`, `{"name":"x","project":["WEB"]}`, `{"name":"x","scope":"read"}`, `not json`, ``} {
 		if code, out := call(t, "POST", ts.URL+"/api/tokens", admin, b); code != http.StatusBadRequest {
 			t.Errorf("token body %q: %d %s, want 400", b, code, out)
 		}

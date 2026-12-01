@@ -516,8 +516,12 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		db.TokenScope
 	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeErr(w, err) // a scope that does not parse must not become a full token
+	// Strict: a scope that does not parse, or a misspelled scope field,
+	// must not leave a token for every project with write access.
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeErr(w, fmt.Errorf("%w: invalid token request: %v", db.ErrValidation, err))
 		return
 	}
 	raw, meta, err := s.store.CreateAPIToken(currentUser(r).ID, body.Name, body.TokenScope)
