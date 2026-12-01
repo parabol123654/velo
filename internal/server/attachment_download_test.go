@@ -1,7 +1,11 @@
 package server
 
 import (
+	"bytes"
+	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"strings"
 	"testing"
 )
@@ -32,10 +36,37 @@ func TestAttachmentDownloadIsOctetStream(t *testing.T) {
 			t.Errorf("%s: CSP %q, want it to end with sandbox", tc.name, csp)
 		}
 	}
+	// An SVG is offered as a link, not embedded as an image it would not be.
+	_, svgBody := uploadRaw(t, ts.URL, admin, "x.svg", "image/svg+xml")
+	if !strings.Contains(svgBody, `"markdown":"[x.svg]`) {
+		t.Errorf("svg upload markdown: %s", svgBody)
+	}
 	// A real image is still shown inline, with its checked type.
 	att, _ := uploadTyped(t, ts.URL, admin, "", "a.png", "image/png", "\x89PNG\r\n\x1a\n")
 	resp, _ := fetchAtt(t, "GET", ts.URL+att.URL, admin, "")
 	if resp.Header.Get("Content-Type") != "image/png" || resp.Header.Get("Content-Disposition") != "" {
 		t.Errorf("png: %q %q", resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"))
 	}
+}
+
+func uploadRaw(t *testing.T, ts, auth, name, partType string) (int, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", `form-data; name="file"; filename="`+name+`"`)
+	h.Set("Content-Type", partType)
+	fw, _ := mw.CreatePart(h)
+	fw.Write([]byte("<svg/>"))
+	mw.Close()
+	req, _ := http.NewRequest("POST", ts+"/api/attachments", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+auth)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
 }
