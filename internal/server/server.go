@@ -331,8 +331,12 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed logins; try again later"})
 		return
 	}
-	u, err := s.store.AuthenticatePassword(body.Email, body.Password)
-	s.logins.settle(res, errors.Is(err, db.ErrUnauthorized))
+	var u *db.User
+	var err error
+	func() {
+		defer func() { s.logins.settle(res, errors.Is(err, db.ErrUnauthorized)) }() // even on a panic
+		u, err = s.store.AuthenticatePassword(body.Email, body.Password)
+	}()
 	if err != nil {
 		writeErr(w, err)
 		return

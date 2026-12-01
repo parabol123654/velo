@@ -36,7 +36,7 @@ func newLoginLimiter() *loginLimiter {
 
 // reservation is an attempt reserve counted, tied to the windows it was
 // counted in, so settling it never touches a newer window.
-type reservation map[string]time.Time
+type reservation map[string]*failWindow
 
 // reserve holds a place for an attempt under every key before the password
 // is checked, so attempts sent at once cannot all pass the limit. When a key
@@ -75,7 +75,7 @@ func (l *loginLimiter) reserve(keys ...string) (reservation, time.Duration) {
 			l.fails[k] = w
 		}
 		w.pending++
-		res[k] = w.start
+		res[k] = w
 	}
 	return res, 0
 }
@@ -85,9 +85,8 @@ func (l *loginLimiter) reserve(keys ...string) (reservation, time.Duration) {
 func (l *loginLimiter) settle(res reservation, failed bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for k, start := range res {
-		w, ok := l.fails[k]
-		if !ok || !w.start.Equal(start) {
+	for k, w := range res {
+		if l.fails[k] != w {
 			continue // the window expired or was reset meanwhile
 		}
 		w.pending--
