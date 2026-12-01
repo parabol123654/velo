@@ -13,11 +13,7 @@ import (
 // QA for "a JSON import keeps each comment's created_at" (Known gap 1 of
 // commit ceaf004): store-level round trips, edges and refusals.
 
-type qaBundleComment = struct {
-	Author    string    `json:"author"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
-}
+type qaBundleComment = ExportComment
 
 func qaDateAdmin(t *testing.T, st *Store) *User {
 	t.Helper()
@@ -148,10 +144,9 @@ func TestQAImportJSONCommentDatesRoundTrip(t *testing.T) {
 	check("SRC")
 }
 
-// A comment edited before the export: the bundle has no updated_at, so the
-// copy shows it as not edited, written at the original created_at (the SPEC
-// says comments keep created_at "also as their updated time").
-func TestQAImportJSONEditedCommentBecomesUnedited(t *testing.T) {
+// A comment edited before the export: the bundle carries updated_at, so
+// the copy keeps its original created_at and stays edited.
+func TestQAImportJSONEditedCommentStaysEdited(t *testing.T) {
 	st := newTestStore(t)
 	admin := qaDateAdmin(t, st)
 	if _, err := st.CreateProject("SRC", "Source", ""); err != nil {
@@ -174,7 +169,8 @@ func TestQAImportJSONEditedCommentBecomesUnedited(t *testing.T) {
 	}
 	cpy, _ := st.GetIssue("CPY-1")
 	cs, _ := st.ListComments(cpy.ID)
-	if len(cs) != 1 || cs[0].Body != "after" || !cs[0].CreatedAt.Equal(old) || !cs[0].UpdatedAt.Equal(old) {
+	// Since the bundle carries updated_at, the copy stays edited.
+	if len(cs) != 1 || cs[0].Body != "after" || !cs[0].CreatedAt.Equal(old) || !cs[0].UpdatedAt.Equal(edited.UpdatedAt) {
 		t.Fatalf("copy of an edited comment: %+v", cs)
 	}
 }
