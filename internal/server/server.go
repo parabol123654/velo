@@ -1279,7 +1279,20 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
 	}
-	http.ServeFile(w, r, fullPath)
+	// ServeContent, not ServeFile: ServeFile redirects a path ending in
+	// /index.html, which made an upload with that name unreachable.
+	f, err := os.Open(fullPath)
+	if err != nil {
+		writeErr(w, db.ErrNotFound)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	http.ServeContent(w, r, att.Filename, fi.ModTime(), f)
 }
 
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
