@@ -62,6 +62,10 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 		mux:        http.NewServeMux(),
 		logins:     newLoginLimiter(),
 	}
+	s.hub.stillValid = func(r *http.Request) bool {
+		_, _, err := s.authenticateRequest(r)
+		return err == nil
+	}
 	s.routes()
 	return s, nil
 }
@@ -345,6 +349,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		_ = s.store.DeleteSession(c.Value)
+		s.hub.DisconnectSession(c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -461,6 +466,22 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// requestSession is the session token the request was authenticated with,
+// read as authenticateRequest reads it: a bearer header wins (a "vs_" token
+// is a session, anything else an API token, so ""), else the cookie.
+func requestSession(r *http.Request) string {
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		if tok := strings.TrimSpace(auth[7:]); strings.HasPrefix(tok, "vs_") {
+			return tok
+		}
+		return ""
+	}
+	if c, err := r.Cookie(sessionCookieName); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
 // handleChangePassword changes the caller's own password and signs out their
 // other sessions, keeping the one used for this request.
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -472,17 +493,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	keep := ""
-	if c, err := r.Cookie(sessionCookieName); err == nil {
-		keep = c.Value
-	}
-	if auth := r.Header.Get("Authorization"); len(auth) > 7 && strings.HasPrefix(strings.TrimSpace(auth[7:]), "vs_") {
-		keep = strings.TrimSpace(auth[7:])
-	}
+	keep := requestSession(r)
 	if err := s.store.ChangePassword(currentUser(r).ID, body.CurrentPassword, body.NewPassword, keep); err != nil {
 		writeErr(w, err)
 		return
 	}
+	s.hub.DisconnectSessions(currentUser(r).ID, keep) // the sessions just signed out
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -517,6 +533,7 @@ func (s *Server) handleDeleteToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.hub.DisconnectToken(r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -1243,7 +1260,11 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	safeInline := att.ContentType == "image/png" || att.ContentType == "image/jpeg" || att.ContentType == "image/gif" || att.ContentType == "image/webp"
-	if !safeInline {
+	if safeInline {
+		// The type that made it safe inline, not one ServeFile would guess
+		// from the file name (an .svg uploaded as image/png).
+		w.Header().Set("Content-Type", att.ContentType)
+	} else {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
 	}
 	http.ServeFile(w, r, fullPath)

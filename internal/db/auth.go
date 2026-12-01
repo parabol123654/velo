@@ -111,6 +111,14 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 	return u, nil
 }
 
+// compareHash is bcrypt's check; a variable so a test can count the calls.
+var compareHash = bcrypt.CompareHashAndPassword
+
+// dummyHash is a bcrypt hash (DefaultCost) of a password no one has. Login
+// checks against it when the email has no enabled account, so it takes as
+// long as a wrong password and its timing does not reveal which emails exist.
+var dummyHash = []byte("$2a$10$NQYjs6iVlUQvrUc0iUarz..HgEDEccsA3b7ACDSlEIR06veiPqM8a")
+
 func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var u User
@@ -119,12 +127,13 @@ func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 		email,
 	).Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Role, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
+		_ = compareHash(dummyHash, []byte(password))
 		return nil, ErrUnauthorized
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
+	if err := compareHash([]byte(u.PasswordHash), []byte(password)); err != nil {
 		return nil, ErrUnauthorized
 	}
 	return &u, nil

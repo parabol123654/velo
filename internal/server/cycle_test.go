@@ -26,7 +26,10 @@ func TestCyclePatchIsPartial(t *testing.T) {
 	}
 	// Sending every field, as the web UI does, still replaces them all.
 	code, b = call(t, "PATCH", ts.URL+"/api/cycles/"+id, admin, `{"name":"S1","description":"","start_date":"","end_date":"","status":"active"}`)
-	if code != http.StatusOK || !strings.Contains(b, `"name":"S1"`) || strings.Contains(b, "Ship search") || strings.Contains(b, "2026-12") {
+	// Check the two date fields, not the whole body: created_at holds today's
+	// date, which in December 2026 also contains "2026-12".
+	if code != http.StatusOK || !strings.Contains(b, `"name":"S1"`) || strings.Contains(b, "Ship search") ||
+		!strings.Contains(b, `"start_date":""`) || !strings.Contains(b, `"end_date":""`) {
 		t.Fatalf("full PATCH: %d %s", code, b)
 	}
 	if code, b := call(t, "PATCH", ts.URL+"/api/cycles/"+id, admin, `{"name":""}`); code != http.StatusBadRequest {
