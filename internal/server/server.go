@@ -1266,7 +1266,24 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	fullPath := filepath.Join(s.uploadsDir, att.StorageName)
+	// Open before setting headers, so an error is a plain JSON reply.
+	// ServeContent, not ServeFile: ServeFile redirects a path ending in
+	// /index.html, which made an upload with that name unreachable.
+	f, err := os.Open(filepath.Join(s.uploadsDir, att.StorageName))
+	if errors.Is(err, fs.ErrNotExist) {
+		writeErr(w, db.ErrNotFound)
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if inlineImage(att.ContentType) {
@@ -1278,19 +1295,6 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 		// from the file name (text/html for an .html upload).
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
-	}
-	// ServeContent, not ServeFile: ServeFile redirects a path ending in
-	// /index.html, which made an upload with that name unreachable.
-	f, err := os.Open(fullPath)
-	if err != nil {
-		writeErr(w, db.ErrNotFound)
-		return
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		writeErr(w, err)
-		return
 	}
 	http.ServeContent(w, r, att.Filename, fi.ModTime(), f)
 }
