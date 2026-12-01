@@ -33,10 +33,34 @@ func newLoginLimiter() *loginLimiter {
 	}
 }
 
-// retryAfter returns how long the caller must wait, or 0 if none of keys is locked.
-func (l *loginLimiter) retryAfter(keys ...string) time.Duration {
+// reserve counts an attempt for every key before the password is checked,
+// so concurrent attempts cannot all pass the limit. It returns how long the
+// caller must wait (counting nothing) when a key is already locked.
+func (l *loginLimiter) reserve(keys ...string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if wait := l.waitLocked(keys...); wait > 0 {
+		return wait
+	}
+	l.countLocked(keys...)
+	return 0
+}
+
+// release gives back an attempt reserve counted, when it turned out not to
+// be a failed login.
+func (l *loginLimiter) release(keys ...string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, k := range keys {
+		if w, ok := l.fails[k]; ok {
+			if w.count--; w.count <= 0 {
+				delete(l.fails, k)
+			}
+		}
+	}
+}
+
+func (l *loginLimiter) waitLocked(keys ...string) time.Duration {
 	var wait time.Duration
 	now := l.now()
 	for _, k := range keys {
@@ -56,9 +80,7 @@ func (l *loginLimiter) retryAfter(keys ...string) time.Duration {
 	return wait
 }
 
-func (l *loginLimiter) fail(keys ...string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (l *loginLimiter) countLocked(keys ...string) {
 	now := l.now()
 	if len(l.fails) > 10000 { // bound memory under a flood of distinct keys
 		for k, w := range l.fails {
