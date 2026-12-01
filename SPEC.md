@@ -42,7 +42,7 @@ These hold for every change. Breaking one needs an explicit decision, recorded h
 
 - **First run:** the first visitor creates the admin. After that, accounts come from single-use invite links (7 days) or are created by an admin. No email is sent.
 - **Roles:** `admin` and `member`. Members can do everything with projects and issues. Only admins manage users and invites.
-- **Credentials:** browser sessions are `HttpOnly`, `SameSite=Lax` cookies valid 30 days, `Secure` when the request came over HTTPS (TLS, or `X-Forwarded-Proto: https` with `--trust-proxy`) (`vs_` tokens, also accepted as Bearer). API tokens (`velo_` prefix) are for the CLI and MCP. Only SHA-256 hashes are stored; passwords use bcrypt, minimum 6 characters.
+- **Credentials:** browser sessions are `HttpOnly`, `SameSite=Lax` cookies valid 30 days, `Secure` when the request came over HTTPS (TLS, or `X-Forwarded-Proto: https` with `--trust-proxy`) (`vs_` tokens, also accepted as Bearer). API tokens (`velo_` prefix) are for the CLI and MCP. Only SHA-256 hashes are stored; passwords use bcrypt, minimum 6 characters. Login checks the password against a dummy bcrypt hash when the email has no enabled account, so refusing an unknown, disabled or known email takes the same time.
 - **Password change:** a user changes their own password with the current one. Their other sessions are signed out; the current one stays.
 - **Admin actions:** reset a user's password (signs out all their sessions), change role, disable or enable, delete.
 - **Disable:** login, sessions and API tokens stop working at once, and sessions are deleted. Tokens come back if the user is enabled again. History stays intact.
@@ -80,7 +80,7 @@ Comments and activities made through an API token record the token's name (`via`
 
 Linking, unlinking, claiming and checklist ticks send `issue.updated` for every issue whose data changed. New users are broadcast whether an admin created them or they accepted an invite.
 
-Each event belongs to a project (user events to none); a project-restricted token's stream only gets its projects' events. The board logic is the pure function `applyEvent` in `web/src/live.ts`. A stream with 256 events waiting (a slow client, or a very large burst such as one blocker refreshing hundreds of issues) is closed instead of missing events; it reconnects, and the UI reloads once whenever the stream reconnects.
+Each event belongs to a project (user events to none); a project-restricted token's stream only gets its projects' events. The board logic is the pure function `applyEvent` in `web/src/live.ts`. A stream with 256 events waiting (a slow client, or a very large burst such as one blocker refreshing hundreds of issues) is closed instead of missing events; it reconnects, and the UI reloads once whenever the stream reconnects. A stream ends when the credential that opened it is revoked: deleting an API token ends that token's streams, a password change ends the streams of the sessions it signs out, and logging out ends that session's streams.
 
 ## Integrations
 

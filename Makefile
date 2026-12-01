@@ -29,8 +29,10 @@ check: build
 	CGO_ENABLED=0 go test ./...
 	cd web && npm test
 
+# -race makes bcrypt and SQLite slow: internal/db alone passed the default
+# 10-minute test timeout on CI (#67), so allow more.
 race: build-web
-	CGO_ENABLED=1 go test -race ./...
+	CGO_ENABLED=1 go test -race -timeout 30m ./...
 
 run: build
 	./velo serve --addr :8080 --data ./data
