@@ -102,6 +102,8 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.gitMu.Lock()
+	defer s.gitMu.Unlock()
 	switch r.Header.Get("X-GitHub-Event") {
 	case "push":
 		var p ghPush

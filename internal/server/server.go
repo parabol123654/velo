@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"crypto/rand"
@@ -40,6 +41,7 @@ type Server struct {
 	staticFS   fs.FS
 	mux        *http.ServeMux
 	logins     *loginLimiter
+	gitMu      sync.Mutex // one webhook delivery at a time, so redeliveries do not duplicate comments
 
 	// GitHubWebhookSecret enables POST /api/webhooks/github when non-empty.
 	GitHubWebhookSecret string
