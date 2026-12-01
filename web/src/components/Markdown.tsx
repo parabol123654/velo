@@ -73,12 +73,50 @@ export function toggleChecklistLine(content: string, lineIdx: number, currentlyC
   return lines.join('\n');
 }
 
+// ChecklistTarget is the body of POST /api/issues/{ref}/checklist for one task
+// line: its 1-based index, and the text the server must still find there (so
+// a description changed meanwhile gives an error, never another item ticked).
+export type ChecklistTarget = { index: number; expect: string; checked: boolean };
+
+// serverTaskRe is the server's task line (internal/db/checklist.go):
+// [\t\f\r ] is Go's \s, which unlike JavaScript's does not match Unicode
+// spaces, and [^\n] is Go's ., which unlike JavaScript's matches \r.
+const serverTaskRe = /^[\t\f\r ]*[-*][\t\f\r ]+\[([ xX])\]([^\n]*)$/;
+
+// goTrimSpace trims what Go's strings.TrimSpace trims (unicode.IsSpace): unlike
+// String.prototype.trim it keeps U+FEFF and removes U+0085, so expect matches
+// the server's item text.
+const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const goTrimRe = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
+export const goTrimSpace = (s: string) => s.replace(goTrimRe, '');
+
+// checklistTarget names the task on lineIdx, counting task lines outside code
+// fences as the server does.
+export function checklistTarget(content: string, lineIdx: number, currentlyChecked: boolean): ChecklistTarget {
+  let index = 0;
+  let count = 0;
+  let expect = '';
+  let inFence = false;
+  content.split('\n').forEach((ln, i) => {
+    if (goTrimSpace(ln).startsWith('```')) {
+      inFence = !inFence;
+      return;
+    }
+    const m = inFence ? null : ln.match(serverTaskRe);
+    if (!m) return;
+    count++;
+    if (i === lineIdx) [index, expect] = [count, goTrimSpace(m[2])];
+  });
+  return { index, expect, checked: !currentlyChecked };
+}
+
 export function MarkdownView({
   content,
   onToggleChecklist,
 }: {
   content: string;
-  onToggleChecklist?: (nextContent: string) => void;
+  // nextContent is the whole text with the line flipped; target names the task for the server.
+  onToggleChecklist?: (nextContent: string, target: ChecklistTarget) => void;
 }) {
   if (!content.trim()) {
     return <p className="text-sm text-zinc-400 dark:text-zinc-500 italic">No description provided.</p>;
@@ -89,16 +127,19 @@ export function MarkdownView({
   let i = 0;
 
   const toggleLine = (lineIdx: number, currentlyChecked: boolean) => {
-    onToggleChecklist?.(toggleChecklistLine(content, lineIdx, currentlyChecked));
+    onToggleChecklist?.(
+      toggleChecklistLine(content, lineIdx, currentlyChecked),
+      checklistTarget(content, lineIdx, currentlyChecked)
+    );
   };
 
   while (i < lines.length) {
     const line = lines[i];
 
-    if (line.trimStart().startsWith('```')) {
+    if (goTrimSpace(line).startsWith('```')) { // fences found as the server finds them
       const codeLines: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
+      while (i < lines.length && !goTrimSpace(lines[i]).startsWith('```')) {
         codeLines.push(lines[i]);
         i++;
       }
@@ -160,9 +201,11 @@ export function MarkdownView({
       continue;
     }
 
-    const taskMatch = line.match(/^(\s*[-*]\s+)\[([ xX])\]\s+(.*)$/);
-    if (taskMatch) {
-      const checked = taskMatch[2].toLowerCase() === 'x';
+    // A checkbox only for a line the server counts as a task (see serverTaskRe).
+    const taskMatch = line.match(serverTaskRe);
+    // Text is required too: with none, expect could not guard the index.
+    if (taskMatch && /^[\t\f\r ]/.test(taskMatch[2]) && taskMatch[2].trim() !== '') {
+      const checked = taskMatch[1].toLowerCase() === 'x';
       const lineIdx = i;
       blocks.push(
         <label
@@ -177,7 +220,7 @@ export function MarkdownView({
             className="mt-1 rounded border-zinc-400 dark:border-zinc-600 accent-indigo-500 cursor-pointer"
           />
           <span className={checked ? 'line-through text-zinc-400 dark:text-zinc-500' : 'text-zinc-800 dark:text-zinc-200'}>
-            {renderInline(taskMatch[3])}
+            {renderInline(taskMatch[2].trim())}
           </span>
         </label>
       );
