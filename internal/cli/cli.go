@@ -386,7 +386,7 @@ func runIssue(args []string) error {
 			return err
 		}
 		var prioFilter *int
-		if *prio >= 0 {
+		if *prio != -1 { // -1 is "not given"; any other value goes to the server, which refuses one outside 0..4
 			prioFilter = prio
 		}
 		issues, err := newAPIClient(*u, *tok).ListIssues(client.IssueQuery{
