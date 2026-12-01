@@ -134,7 +134,7 @@ func (s *Server) handleGitHubPush(p ghPush) error {
 		if len(closes)+len(mentions) == 0 {
 			continue
 		}
-		actor, err := s.store.UserIDForGitEmail(c.Author.Email)
+		actor, err := s.store.GitHubUserID()
 		if err != nil {
 			return err
 		}
@@ -166,7 +166,7 @@ func (s *Server) handleGitHubPullRequest(p ghPullRequest) error {
 	if len(closes)+len(mentions) == 0 {
 		return nil
 	}
-	actor, err := s.store.UserIDForGitEmail("")
+	actor, err := s.store.GitHubUserID()
 	if err != nil {
 		return err
 	}
