@@ -47,7 +47,6 @@ func (l *loginLimiter) reserve(keys ...string) (reservation, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	l.pruneLocked(now)
 	var wait time.Duration
 	for _, k := range keys {
 		w, ok := l.fails[k]
@@ -71,6 +70,7 @@ func (l *loginLimiter) reserve(keys ...string) (reservation, time.Duration) {
 	for _, k := range keys {
 		w, ok := l.fails[k]
 		if !ok || !now.Before(w.start.Add(l.period)) {
+			l.pruneLocked(now) // only when the map grows, not on a refused attempt
 			w = &failWindow{start: now}
 			l.fails[k] = w
 		}
