@@ -325,20 +325,18 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	ipKey, emailKey := s.loginKeys(r, body.Email)
 	// Count the attempt before bcrypt, so requests sent at once cannot all
 	// get past the limit; give it back unless the password was wrong.
-	if wait := s.logins.reserve(ipKey, emailKey); wait > 0 {
+	res, wait := s.logins.reserve(ipKey, emailKey)
+	if wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed logins; try again later"})
 		return
 	}
 	u, err := s.store.AuthenticatePassword(body.Email, body.Password)
+	s.logins.settle(res, errors.Is(err, db.ErrUnauthorized))
 	if err != nil {
-		if !errors.Is(err, db.ErrUnauthorized) {
-			s.logins.release(ipKey, emailKey)
-		}
 		writeErr(w, err)
 		return
 	}
-	s.logins.release(ipKey)
 	s.logins.reset(emailKey)
 	tok, exp, err := s.store.CreateSession(u.ID, sessionTTL)
 	if err != nil {
