@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Trash2, Plus, GitBranch, MessageSquare, Activity as ActivityIcon, Edit2, Check } from 'lucide-react';
 import {
   api,
@@ -15,7 +15,7 @@ import {
   WorkflowState,
 } from '../api';
 import { LiveEvent, touchesIssue } from '../live';
-import { MarkdownEditor, MarkdownView } from './Markdown';
+import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
 
 export function IssueDrawer({
   issueRef,
@@ -51,15 +51,22 @@ export function IssueDrawer({
   const [linkKind, setLinkKind] = useState<LinkKind>('blocks');
   const [linkTarget, setLinkTarget] = useState('');
   const [linkError, setLinkError] = useState('');
+  const [checklistError, setChecklistError] = useState('');
+  const openRef = useRef(issueRef); // the issue open now, for replies that arrive late
+  openRef.current = issueRef;
+  const editingDescRef = useRef(editingDesc); // read by replies that arrive late
+  editingDescRef.current = editingDesc;
   const [commentDraft, setCommentDraft] = useState('');
 
   const loadDetail = async (ref: string) => {
+    const open = openRef.current;
     const d = await api.getIssueDetail(ref);
+    if (openRef.current !== open) return; // another issue was opened meanwhile
     setIssue(d.issue);
     setComments(d.comments);
     setActivities(d.activities);
     setTitleDraft(d.issue.title);
-    setDescDraft(d.issue.description);
+    if (!editingDescRef.current) setDescDraft(d.issue.description);
   };
 
   useEffect(() => {
@@ -69,22 +76,27 @@ export function IssueDrawer({
     }
     setEditingTitle(false);
     setEditingDesc(false);
+    setChecklistError('');
     void loadDetail(issueRef);
   }, [issueRef]);
 
   // Someone else changed this issue: refresh, but keep any text being edited here.
   useEffect(() => {
     if (!lastEvent || !issue || !touchesIssue(lastEvent, issue.id)) return;
+    // The drawer still shows the previous issue while the next one loads.
+    if (issue.identifier.toLowerCase() !== (issueRef ?? '').toLowerCase()) return;
     if (lastEvent.type === 'issue.deleted') {
       onClose();
       return;
     }
+    const open = openRef.current;
     void api.getIssueDetail(issue.identifier).then((d) => {
+      if (openRef.current !== open) return; // another issue was opened meanwhile
       setIssue(d.issue);
       setComments(d.comments);
       setActivities(d.activities);
       if (!editingTitle) setTitleDraft(d.issue.title);
-      if (!editingDesc) setDescDraft(d.issue.description);
+      if (!editingDescRef.current) setDescDraft(d.issue.description);
     });
   }, [lastEvent]); // only a new event should trigger a refresh
 
@@ -95,6 +107,27 @@ export function IssueDrawer({
     setIssue(updated);
     const d = await api.getIssueDetail(updated.identifier);
     setActivities(d.activities);
+  };
+
+  // The server flips the item on its own copy, so a concurrent edit is kept.
+  // The item may be gone or changed on the server by now: then show why and
+  // reload, so the boxes match the server again. A reply for an issue that is
+  // no longer open is ignored.
+  const checkItem = async (target: ChecklistTarget) => {
+    const ref = issueRef;
+    try {
+      const updated = await api.checkItem(issue.identifier, target);
+      if (openRef.current !== ref) return;
+      setChecklistError('');
+      setIssue(updated);
+      if (!editingDescRef.current) setDescDraft(updated.description); // keep what is being typed
+      const d = await api.getIssueDetail(updated.identifier);
+      if (openRef.current === ref) setActivities(d.activities);
+    } catch (err) {
+      if (openRef.current !== ref) return;
+      setChecklistError(err instanceof Error ? err.message : String(err));
+      void loadDetail(issue.identifier);
+    }
   };
 
   const toggleLabel = async (labelId: string) => {
@@ -367,11 +400,9 @@ export function IssueDrawer({
               <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/40 dark:bg-zinc-900/30">
                 <MarkdownView
                   content={issue.description}
-                  onToggleChecklist={(nextMd) => {
-                    setDescDraft(nextMd);
-                    void patchField({ description: nextMd });
-                  }}
+                  onToggleChecklist={(_, target) => void checkItem(target)}
                 />
+                {checklistError && <p className="mt-1 text-xs text-rose-500">{checklistError}</p>}
               </div>
             )}
           </div>
