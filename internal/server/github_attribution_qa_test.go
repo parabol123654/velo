@@ -464,7 +464,9 @@ func TestQAGitHubBotEmailCannotBeClaimedByAPerson(t *testing.T) {
 	var inv db.Invite
 	_ = json.Unmarshal([]byte(b), &inv)
 	code, b = call(t, "POST", url+"/api/auth/accept-invite", "", fmt.Sprintf(`{"code":%q,"email":"GitHub-Bot@velo.local","name":"Person","password":"password123"}`, inv.Code))
-	registered := code == http.StatusCreated
+	if code != http.StatusBadRequest {
+		t.Fatalf("registering the GitHub user's email: %d %s, want 400", code, b)
+	}
 	push := qaPush("refs/heads/main", []qaCommit{qaNewCommit("aa11000000", "Fixes DEV-1", "Someone", "x@y")})
 	if code, b := qaGHSend(t, url, "push", push); code != http.StatusOK {
 		t.Fatalf("push: %d %s", code, b)
@@ -473,8 +475,8 @@ func TestQAGitHubBotEmailCannotBeClaimedByAPerson(t *testing.T) {
 	if len(cms) != 1 {
 		t.Fatalf("comments %+v", cms)
 	}
-	if registered && cms[0].AuthorName != "GitHub" {
-		t.Fatalf("a person registered the GitHub user's email (%s); the webhook comment was posted as %q (%s)", b, cms[0].AuthorName, cms[0].AuthorID)
+	if cms[0].AuthorName != "GitHub" {
+		t.Fatalf("the webhook comment was posted as %q (%s)", cms[0].AuthorName, cms[0].AuthorID)
 	}
 	// Whoever owns that email must not be able to log in.
 	code, b = call(t, "POST", url+"/api/auth/login", "", `{"email":"github-bot@velo.local","password":"password123"}`)
@@ -495,7 +497,9 @@ func TestQAGitHubBotPasswordResetDoesNotEnableLogin(t *testing.T) {
 	if len(bots) != 1 {
 		t.Fatalf("bots %+v", bots)
 	}
-	call(t, "POST", url+"/api/users/"+bots[0].ID+"/password", admin, `{"password":"newpass123"}`)
+	if code, b := call(t, "POST", url+"/api/users/"+bots[0].ID+"/password", admin, `{"password":"newpass123"}`); code != http.StatusBadRequest {
+		t.Fatalf("resetting the GitHub user's password: %d %s, want 400", code, b)
+	}
 	code, b := call(t, "POST", url+"/api/auth/login", "", `{"email":"github-bot@velo.local","password":"newpass123"}`)
 	if code == http.StatusOK {
 		t.Fatalf("GitHub user logged in after an admin password reset: %s", b)
