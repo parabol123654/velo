@@ -1368,6 +1368,7 @@ func (s *Server) handleCheckItem(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Item    string `json:"item"`
 		Index   int    `json:"index"`
+		Expect  string `json:"expect"` // with index: the text that item must have
 		Checked *bool  `json:"checked"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
@@ -1375,7 +1376,7 @@ func (s *Server) handleCheckItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	checked := body.Checked == nil || *body.Checked
-	iss, err := s.storeFor(r).CheckItem(currentUser(r).ID, r.PathValue("ref"), body.Item, body.Index, checked)
+	iss, err := s.storeFor(r).CheckItem(currentUser(r).ID, r.PathValue("ref"), body.Item, body.Index, body.Expect, checked)
 	if err != nil {
 		writeErr(w, err)
 		return
