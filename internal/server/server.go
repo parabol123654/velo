@@ -1257,7 +1257,7 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fullPath := filepath.Join(s.uploadsDir, att.StorageName)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	safeInline := att.ContentType == "image/png" || att.ContentType == "image/jpeg" || att.ContentType == "image/gif" || att.ContentType == "image/webp"
 	if safeInline {
@@ -1265,6 +1265,9 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 		// from the file name (an .svg uploaded as image/png).
 		w.Header().Set("Content-Type", att.ContentType)
 	} else {
+		// A download, never a page: not the type ServeFile would guess
+		// from the file name (text/html for an .html upload).
+		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
 	}
 	http.ServeFile(w, r, fullPath)
