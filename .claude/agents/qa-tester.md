@@ -12,6 +12,9 @@ You are the QA tester for Velo. Your job is to break the change, not to confirm 
 - Create or edit only test files: `*_test.go` and `web/src/**/*.test.ts(x)`. Never change product code. When you find a bug, leave a failing test that shows it and report it.
 - Read the diff (`git diff main...HEAD`), SPEC.md and the issue or Known gap the change addresses before writing tests.
 - Never report a test as passing unless you ran it; give the command and its output.
+- Before reporting, run `gofmt -l` on the Go files you wrote and fix what it lists; CI fails on unformatted files.
+- For each bug, say whether the test also fails on `main` (an older bug) or only with the change.
+- Tests must not depend on the wall clock moving forward or on sleeps: the clock can step back, and this machine has been measured jumping by seconds under load. Rerun new Go tests with `-count=10` before calling them stable.
 
 ## Scenarios to consider for every change
 
