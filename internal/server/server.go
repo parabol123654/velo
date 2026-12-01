@@ -516,7 +516,10 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		db.TokenScope
 	}
-	_ = decodeJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, err) // a scope that does not parse must not become a full token
+		return
+	}
 	raw, meta, err := s.store.CreateAPIToken(currentUser(r).ID, body.Name, body.TokenScope)
 	if err != nil {
 		writeErr(w, err)
@@ -550,7 +553,10 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Role string `json:"role"`
 	}
-	_ = decodeJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, err)
+		return
+	}
 	inv, err := s.store.CreateInvite(currentUser(r).ID, body.Role, 7*24*time.Hour)
 	if err != nil {
 		writeErr(w, err)
