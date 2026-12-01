@@ -39,7 +39,7 @@ func TestSetChecklistItem(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			out, _, err := SetChecklistItem(doc, c.text, c.index, c.checked)
+			out, _, err := SetChecklistItem(doc, c.text, c.index, "", c.checked)
 			if c.wantErr {
 				if !errors.Is(err, ErrValidation) {
 					t.Fatalf("want validation error, got %v", err)
@@ -57,7 +57,7 @@ func TestSetChecklistItem(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := SetChecklistItem("no tasks here", "x", 0, true); !errors.Is(err, ErrValidation) {
+	if _, _, err := SetChecklistItem("no tasks here", "x", 0, "", true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("no checklist: %v", err)
 	}
 }
@@ -67,15 +67,34 @@ func TestCheckItemActivity(t *testing.T) {
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
 	st.CreateProject("DEV", "Dev", "")
 	st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "x", Description: "- [ ] migrate\n- [ ] deploy"})
-	iss, err := st.Via("Claude Code").CheckItem(admin.ID, "DEV-1", "deploy", 0, true)
+	iss, err := st.Via("Claude Code").CheckItem(admin.ID, "DEV-1", "deploy", 0, "", true)
 	if err != nil || iss.Description != "- [ ] migrate\n- [x] deploy" {
 		t.Fatalf("CheckItem: %v %q", err, iss.Description)
 	}
-	if _, err := st.CheckItem(admin.ID, "DEV-1", "deploy", 0, true); err != nil {
+	if _, err := st.CheckItem(admin.ID, "DEV-1", "deploy", 0, "", true); err != nil {
 		t.Fatalf("checking again should be a no-op: %v", err)
 	}
 	acts, _ := st.ListActivities(iss.ID)
 	if len(acts) != 2 || acts[1].NewValue != "checked: deploy" || acts[1].Via != "Claude Code" {
 		t.Fatalf("activities: %+v", acts)
+	}
+}
+
+// expect guards an index pick against a description changed meanwhile: the
+// item at that index must still have that text (ignoring case), so a client
+// working from an old copy never ticks another item. The web UI sends both.
+func TestSetChecklistItemExpect(t *testing.T) {
+	doc := "- [ ] deploy docs\n- [ ] İ\n- [ ] i"
+	if out, item, err := SetChecklistItem(doc, "", 1, "Deploy Docs", true); err != nil || item != "deploy docs" || !strings.HasPrefix(out, "- [x] deploy docs") {
+		t.Fatalf("matching expect: %v %q %q", err, item, out)
+	}
+	if _, _, err := SetChecklistItem(doc, "", 1, "deploy", true); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), `"deploy docs"`) {
+		t.Fatalf("item 1 is no longer \"deploy\": want a validation error naming what it is, got %v", err)
+	}
+	if out, _, err := SetChecklistItem(doc, "", 2, "İ", true); err != nil || strings.Split(out, "\n")[1] != "- [x] İ" {
+		t.Fatalf("expect with non-ASCII text: %v %q", err, out)
+	}
+	if _, _, err := SetChecklistItem(doc, "", 0, "deploy docs", true); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expect without an index: %v", err)
 	}
 }

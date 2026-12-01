@@ -695,24 +695,44 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 	}
 	now := nowUTC()
 	id := newID()
-	_, err = s.db.Exec(
-		`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, iss.ID, authorID, body, s.via, now, now,
-	)
+	// One transaction: a failure part way leaves no comment, so a retry does
+	// not duplicate it.
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
-	if err := linkAttachments(s.db, authorID, iss.ID, body); err != nil {
+	defer tx.Rollback()
+	// The issue may have been deleted since GetIssue: then it is a 404, not
+	// a foreign-key error. (One connection: nothing can delete it from here on.)
+	var exists int
+	if err := tx.QueryRow(`SELECT 1 FROM issues WHERE id = ?`, iss.ID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
 		return nil, err
 	}
-	_, _ = s.db.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, now, iss.ID)
-
+	if _, err := tx.Exec(
+		`INSERT INTO comments (id, issue_id, author_id, body, via, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, iss.ID, authorID, body, s.via, now, now,
+	); err != nil {
+		return nil, err
+	}
+	if err := linkAttachments(tx, authorID, iss.ID, body); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, now, iss.ID); err != nil {
+		return nil, err
+	}
+	// Read it back in the transaction too: the issue (and with it the
+	// comment) may be deleted as soon as this commits.
 	var cm Comment
-	err = s.db.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT c.id, c.issue_id, c.author_id, u.name, c.body, c.via, c.created_at, c.updated_at
 		FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?
 	`, id).Scan(&cm.ID, &cm.IssueID, &cm.AuthorID, &cm.AuthorName, &cm.Body, &cm.Via, &cm.CreatedAt, &cm.UpdatedAt)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &cm, nil
@@ -845,12 +865,28 @@ func (s *Store) UpdateComment(actor *User, id, body string) (*Comment, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Not truncated to the second like nowUTC, so an edit within the second
-	// the comment was written still differs from created_at (shown as edited).
-	if _, err := s.db.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, time.Now().UTC(), id); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return nil, err
 	}
-	if err := linkAttachments(s.db, actor.ID, cm.IssueID, body); err != nil {
+	defer tx.Rollback()
+	// Not truncated to the second like nowUTC, so an edit within the second
+	// the comment was written still differs from created_at (shown as edited).
+	res, err := tx.Exec(`UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, time.Now().UTC(), id)
+	if err != nil {
+		return nil, err
+	}
+	// Gone since ownComment (its issue was deleted, say): a 404, and no
+	// upload is linked to an issue that no longer exists.
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if n == 0 {
+		return nil, ErrNotFound
+	}
+	if err := linkAttachments(tx, actor.ID, cm.IssueID, body); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.getComment(id)

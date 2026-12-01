@@ -70,7 +70,7 @@ func TestCheckItemAndDescriptionPatchAreSerializable(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			if _, err := st.CheckItem(admin.ID, "DEV-1", "a", 0, true); err != nil {
+			if _, err := st.CheckItem(admin.ID, "DEV-1", "a", 0, "", true); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -97,7 +97,7 @@ func TestTitlePatchKeepsConcurrentTick(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			st.CheckItem(admin.ID, "DEV-1", "a", 0, true)
+			st.CheckItem(admin.ID, "DEV-1", "a", 0, "", true)
 		}()
 		go func() {
 			defer wg.Done()

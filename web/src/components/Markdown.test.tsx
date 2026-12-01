@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MarkdownView, toggleChecklistLine } from './Markdown';
+import { MarkdownView, checklistTarget, toggleChecklistLine } from './Markdown';
 
 describe('toggleChecklistLine', () => {
   const doc = 'Intro\n- [ ] write spec\n  * [x] nested done\n- not a task';
@@ -23,6 +23,24 @@ describe('toggleChecklistLine', () => {
   });
 });
 
+// The drawer sends this to POST /api/issues/{ref}/checklist, so the server
+// flips the item on its own copy of the description (no lost edits).
+describe('checklistTarget', () => {
+  it('names the item by index and the text the server must find there', () => {
+    expect(checklistTarget('- [ ] write spec\n- [x] deploy', 1, true)).toEqual({ index: 2, expect: 'deploy', checked: false });
+    expect(checklistTarget('- [ ] write spec\n- [x] deploy', 0, false)).toEqual({ index: 1, expect: 'write spec', checked: true });
+  });
+
+  it('counts a line ending in \\r as a task, as the server does', () => {
+    expect(checklistTarget('- [ ] x\r\n- [ ] y', 1, false)).toEqual({ index: 2, expect: 'y', checked: true });
+  });
+
+  it('counts items as the server does: not inside code fences', () => {
+    const doc = '```\n- [ ] x\n```\n- [ ] x\n- [ ] x';
+    expect(checklistTarget(doc, 4, false)).toEqual({ index: 2, expect: 'x', checked: true });
+  });
+});
+
 describe('MarkdownView', () => {
   it('shows a placeholder for empty content', () => {
     expect(renderToStaticMarkup(<MarkdownView content="   " />)).toContain('No description provided.');
@@ -33,6 +51,10 @@ describe('MarkdownView', () => {
     expect(html.match(/type="checkbox"/g)).toHaveLength(2);
     expect(html).toContain('checked=""');
     expect(html).toContain('disabled=""');
+  });
+
+  it('shows no checkbox for an item with no text', () => {
+    expect(renderToStaticMarkup(<MarkdownView content={'- [ ] '} onToggleChecklist={() => {}} />)).not.toContain('checkbox');
   });
 
   it('enables checkboxes when a toggle handler is given', () => {

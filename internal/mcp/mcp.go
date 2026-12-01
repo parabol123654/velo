@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/parabol123654/velo/internal/client"
@@ -177,6 +178,23 @@ func strArg(args map[string]any, key string) string {
 	return fmt.Sprint(v)
 }
 
+// checkIntArgs refuses an integer argument that is not a whole number
+// ("urgent", "3", 2.5), which intPtrArg would otherwise drop or truncate.
+func checkIntArgs(args map[string]any, keys ...string) error {
+	for _, k := range keys {
+		switch v := args[k].(type) {
+		case nil, int:
+		case float64:
+			if v != math.Trunc(v) {
+				return fmt.Errorf("%s must be a whole number, got %v", k, v)
+			}
+		default:
+			return fmt.Errorf("%s must be a whole number, got %v", k, v)
+		}
+	}
+	return nil
+}
+
 func intPtrArg(args map[string]any, key string) *int {
 	v, ok := args[key]
 	if !ok || v == nil {
@@ -214,6 +232,9 @@ func toPrettyJSON(v any) string {
 }
 
 func dispatchTool(api *client.Client, name string, args map[string]any) (string, error) {
+	if err := checkIntArgs(args, "priority", "limit", "index"); err != nil {
+		return "", err
+	}
 	switch name {
 	case "list_projects":
 		projects, err := api.ListProjects()
