@@ -1232,13 +1232,23 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	}
 
 	md := fmt.Sprintf("[%s](%s)", att.Filename, att.URL)
-	if strings.HasPrefix(ct, "image/") {
+	if inlineImage(ct) { // others (an SVG, say) download, so they would show as broken images
 		md = "!" + md
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"attachment": att,
 		"markdown":   md,
 	})
+}
+
+// inlineImage reports whether an upload of this type is shown inline; any
+// other is served as a download.
+func inlineImage(contentType string) bool {
+	switch contentType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return true
+	}
+	return false
 }
 
 func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
@@ -1256,18 +1266,37 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	fullPath := filepath.Join(s.uploadsDir, att.StorageName)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	safeInline := att.ContentType == "image/png" || att.ContentType == "image/jpeg" || att.ContentType == "image/gif" || att.ContentType == "image/webp"
-	if safeInline {
+	// Open before the download headers, so an error is a plain JSON reply.
+	// ServeContent, not ServeFile: ServeFile redirects a path ending in
+	// /index.html, which made an upload with that name unreachable.
+	f, err := os.Open(filepath.Join(s.uploadsDir, att.StorageName))
+	if errors.Is(err, fs.ErrNotExist) {
+		writeErr(w, db.ErrNotFound)
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if inlineImage(att.ContentType) {
 		// The type that made it safe inline, not one ServeFile would guess
 		// from the file name (an .svg uploaded as image/png).
 		w.Header().Set("Content-Type", att.ContentType)
 	} else {
+		// A download, never a page: not the type ServeFile would guess
+		// from the file name (text/html for an .html upload).
+		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
 	}
-	http.ServeFile(w, r, fullPath)
+	http.ServeContent(w, r, att.Filename, fi.ModTime(), f)
 }
 
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
