@@ -53,7 +53,7 @@ These hold for every change. Breaking one needs an explicit decision, recorded h
 
 ### API token scopes
 
-A token acts as its user, narrowed by its scope (set at creation, shown in Settings):
+A token acts as its user, narrowed by its scope (set at creation, shown in Settings; a request whose body is not one JSON value with known fields, or names an empty project, creates nothing and is a 400):
 
 - **Access:** `write` (default) or `read`. A read token may only use `GET`.
 - **Projects:** empty means every project. Otherwise the token only sees and changes those projects: lists, search and the SSE stream are filtered; requests for objects elsewhere get 403; creating or importing projects is refused. Deleting a listed project does not widen the token.

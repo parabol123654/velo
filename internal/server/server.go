@@ -108,8 +108,19 @@ func writeErr(w http.ResponseWriter, err error) {
 
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := dec.Decode(dst); err != nil {
+	if err := decodeOne(dec, dst); err != nil {
 		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
+	}
+	return nil
+}
+
+// decodeOne decodes one JSON value and refuses anything after it.
+func decodeOne(dec *json.Decoder, dst any) error {
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("unexpected data after the JSON value")
 	}
 	return nil
 }
@@ -521,7 +532,14 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		db.TokenScope
 	}
-	_ = decodeJSON(r, &body)
+	// Strict: a scope that does not parse, or a misspelled scope field,
+	// must not leave a token for every project with write access.
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	dec.DisallowUnknownFields()
+	if err := decodeOne(dec, &body); err != nil {
+		writeErr(w, fmt.Errorf("%w: invalid token request: %v", db.ErrValidation, err))
+		return
+	}
 	raw, meta, err := s.store.CreateAPIToken(currentUser(r).ID, body.Name, body.TokenScope)
 	if err != nil {
 		writeErr(w, err)
@@ -555,7 +573,10 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Role string `json:"role"`
 	}
-	_ = decodeJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, err)
+		return
+	}
 	inv, err := s.store.CreateInvite(currentUser(r).ID, body.Role, 7*24*time.Hour)
 	if err != nil {
 		writeErr(w, err)
