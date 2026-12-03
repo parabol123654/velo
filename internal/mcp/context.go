@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -16,6 +17,8 @@ const (
 	issueURIPrefix   = "velo://issue/"
 	projectURIPrefix = "velo://project/"
 )
+
+var errUnknownResource = errors.New("unknown resource")
 
 func resourceTemplates() []map[string]any {
 	return []map[string]any{
@@ -57,7 +60,7 @@ func readResource(api *client.Client, uri string) (string, error) {
 		}
 		return projectMarkdown(b), nil
 	}
-	return "", fmt.Errorf("unknown resource %q (use %s<KEY-N> or %s<KEY>)", uri, issueURIPrefix, projectURIPrefix)
+	return "", fmt.Errorf("%w %q (use %s<KEY-N> or %s<KEY>)", errUnknownResource, uri, issueURIPrefix, projectURIPrefix)
 }
 
 func issueMarkdown(d *client.IssueDetail) string {
