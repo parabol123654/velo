@@ -23,7 +23,7 @@ var qaSecHeaders = map[string]string{
 	"Referrer-Policy":        "same-origin",
 }
 
-const qaAttachmentCSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+const qaAttachmentCSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
 
 // qaNoRedirect does not follow redirects, so the 3xx response itself is checked.
 var qaNoRedirect = &http.Client{
