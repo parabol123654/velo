@@ -8,7 +8,7 @@ import (
 
 // Failed logins for an email from other clients never lock out its owner:
 // only the client's own IP is counted, so an attacker cannot keep the admin
-// from signing in (former Known gap 7 of the 2026-12-03 audit).
+// from signing in (former Known gap "Five wrong passwords lock an email out").
 func TestCorrectPasswordNotLockedByOtherIPsFailures(t *testing.T) {
 	ts, srv := newTestServer(t)
 	call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
