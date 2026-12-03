@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"strings"
 
 	"github.com/parabol123654/velo/internal/client"
@@ -53,8 +54,18 @@ func ServeStdio(in io.Reader, out io.Writer, api *client.Client) error {
 		if line == "" {
 			continue
 		}
+		// JSON-RPC: text that is not JSON is a parse error, and JSON that is
+		// not a request object (a number, an array, a wrong field type) an
+		// invalid request; both are answered with a null id.
 		var req rpcRequest
-		if err := json.Unmarshal([]byte(line), &req); err != nil {
+		if !json.Valid([]byte(line)) || line[0] != '{' || json.Unmarshal([]byte(line), &req) != nil || !validID(req.ID) {
+			e := &rpcError{Code: -32700, Message: "parse error"}
+			if json.Valid([]byte(line)) {
+				e = &rpcError{Code: -32600, Message: "invalid request"}
+			}
+			if err := enc.Encode(rpcResponse{JSONRPC: "2.0", Error: e}); err != nil {
+				return err
+			}
 			continue
 		}
 		// JSON-RPC notifications omit ID and must not receive a response.
@@ -111,7 +122,7 @@ func handleRequest(req rpcRequest, api *client.Client) rpcResponse {
 		}
 		text, err := readResource(api, p.URI)
 		if err != nil {
-			return rpcErr(req, -32002, err.Error()) // MCP: resource not found
+			return rpcErr(req, resourceErrCode(err), err.Error())
 		}
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
 			"contents": []map[string]any{{"uri": p.URI, "mimeType": "text/markdown", "text": text}},
@@ -488,7 +499,7 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		if v, ok := args["checked"].(bool); ok {
 			checked = v
 		}
-		iss, err := api.CheckItem(strArg(args, "ref"), strArg(args, "item"), index, checked)
+		iss, err := api.CheckItem(strArg(args, "ref"), strArg(args, "item"), index, strArg(args, "expect"), checked)
 		if err != nil {
 			return "", err
 		}
@@ -779,6 +790,7 @@ func toolList() []map[string]any {
 					"ref":     map[string]any{"type": "string", "description": "Issue identifier (e.g. DEV-12)"},
 					"item":    map[string]any{"type": "string", "description": "Item text or a unique part of it"},
 					"index":   map[string]any{"type": "integer", "description": "1-based position among the checklist items (instead of item)"},
+					"expect":  map[string]any{"type": "string", "description": "With index: the text that item must still have (ignoring case); if the description changed, nothing is ticked and the error says what is there now"},
 					"checked": map[string]any{"type": "boolean", "description": "false to untick; default true"},
 				},
 				"required": []string{"ref"},
@@ -822,6 +834,29 @@ func toolList() []map[string]any {
 			},
 		},
 	}
+}
+
+// validID reports whether id is absent, null, a string or a number, the
+// only id types JSON-RPC 2.0 allows.
+func validID(id json.RawMessage) bool {
+	if len(id) == 0 {
+		return true
+	}
+	switch c := id[0]; {
+	case c == 'n', c == '"', c == '-', c >= '0' && c <= '9':
+		return true
+	}
+	return false
+}
+
+// resourceErrCode is -32002 (MCP: resource not found) for an unknown URI or
+// a 404, and -32603 (internal error) for any other failure.
+func resourceErrCode(err error) int {
+	var apiErr *client.APIError
+	if errors.Is(err, errUnknownResource) || (errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound) {
+		return -32002
+	}
+	return -32603
 }
 
 func rpcErr(req rpcRequest, code int, msg string) rpcResponse {

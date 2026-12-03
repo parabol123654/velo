@@ -619,7 +619,7 @@ func runIssue(args []string) error {
 		if err != nil {
 			return err
 		}
-		iss, err := newAPIClient(*u, *tok).CheckItem(args[1], item, *index, !*uncheck)
+		iss, err := newAPIClient(*u, *tok).CheckItem(args[1], item, *index, "", !*uncheck)
 		if err != nil {
 			return err
 		}
