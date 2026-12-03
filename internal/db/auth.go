@@ -201,7 +201,7 @@ func (s *Store) CreateAPIToken(userID, name string, scope TokenScope) (string, *
 	projectIDs := []string{}
 	for _, ref := range scope.Projects {
 		if strings.TrimSpace(ref) == "" {
-			continue
+			return "", nil, fmt.Errorf("%w: project ref cannot be empty", ErrValidation)
 		}
 		p, err := s.GetProject(ref)
 		if err != nil {
