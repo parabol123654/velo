@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, KeyRound, Users, Database, Copy, Check, Trash2, Download, Upload } from 'lucide-react';
-import { api, APIToken, Invite, Label, Project, tokenScopeLabel, User } from '../api';
+import { api, APIToken, Invite, Label, Project, tokenScopeLabel, unassignedNotice, User } from '../api';
 
 export function SettingsModal({
   open,
@@ -107,7 +107,9 @@ export function SettingsModal({
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      await api.importProject(parsed);
+      const res = await api.importProject(parsed);
+      const notice = unassignedNotice(res.unassigned);
+      if (notice) alert(notice);
       onRefresh();
       onClose();
     } catch (err) {

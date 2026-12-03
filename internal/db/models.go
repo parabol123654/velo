@@ -256,6 +256,7 @@ type ExportIssue struct {
 	StateCat    string          `json:"state_category"`
 	Priority    int             `json:"priority"`
 	CycleName   string          `json:"cycle_name,omitempty"`
+	Assignee    string          `json:"assignee,omitempty"` // email of the assignee
 	Labels      []string        `json:"labels,omitempty"`
 	Comments    []ExportComment `json:"comments,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
@@ -269,6 +270,14 @@ type ExportComment struct {
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ImportedProject is the project a JSON import created, with the issues it
+// left unassigned because no enabled user has the bundle's email for them
+// ("NEW-2: bob@example.com").
+type ImportedProject struct {
+	Project
+	Unassigned []string `json:"unassigned,omitempty"`
 }
 
 type ExportBundle struct {
