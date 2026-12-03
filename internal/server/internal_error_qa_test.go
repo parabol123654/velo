@@ -192,8 +192,8 @@ func TestQAInternalErrorWebhookNotJSON(t *testing.T) {
 	}
 }
 
-// A password over 72 bytes is refused by bcrypt (a separate Known gap: it
-// should be a 400). Whatever the status, no body may name bcrypt.
+// A password over 72 bytes is a 400 that says so; no body may name bcrypt or
+// carry its message.
 func TestQAInternalErrorLongPasswordNoBcryptLeak(t *testing.T) {
 	logged := qaCaptureLog(t)
 	long := strings.Repeat("p", 73)
@@ -201,14 +201,11 @@ func TestQAInternalErrorLongPasswordNoBcryptLeak(t *testing.T) {
 
 	check := func(what string, c int, b string) {
 		t.Helper()
-		if strings.Contains(strings.ToLower(b), "bcrypt") || strings.Contains(b, "72 bytes") {
+		if strings.Contains(strings.ToLower(b), "bcrypt") || strings.Contains(b, "exceeds 72 bytes") {
 			t.Errorf("%s: %d body leaks bcrypt: %s", what, c, b)
 		}
-		if c == http.StatusInternalServerError {
-			qaCheck500(t, what, c, b)
-		}
-		if c < 400 {
-			t.Errorf("%s: a 73-byte password was accepted: %d %s", what, c, b)
+		if c != http.StatusBadRequest {
+			t.Errorf("%s: a 73-byte password: %d %s, want 400", what, c, b)
 		}
 	}
 	c, b := call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"`+long+`"}`)

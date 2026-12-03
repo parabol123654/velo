@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -155,7 +156,9 @@ func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := compareHash([]byte(u.PasswordHash), []byte(password)); err != nil {
+	// bcrypt reads only 72 bytes, so a longer password would match on its
+	// prefix; no stored password is longer, so refuse it after the compare.
+	if err := compareHash([]byte(u.PasswordHash), []byte(password)); err != nil || len(password) > maxPasswordBytes {
 		return nil, ErrUnauthorized
 	}
 	return &u, nil
@@ -524,9 +527,15 @@ func (s *Store) getUser(id string) (*User, error) {
 	return &u, nil
 }
 
+// maxPasswordBytes is bcrypt's limit: it reads no more.
+const maxPasswordBytes = 72
+
 func validatePassword(password string) error {
-	if len(password) < 6 {
+	if utf8.RuneCountInString(password) < 6 {
 		return fmt.Errorf("%w: password must be at least 6 characters", ErrValidation)
+	}
+	if len(password) > maxPasswordBytes {
+		return fmt.Errorf("%w: password must be at most 72 bytes", ErrValidation)
 	}
 	return nil
 }
@@ -538,7 +547,7 @@ func (s *Store) ChangePassword(userID, current, next, keepSession string) error 
 	if err != nil {
 		return err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(current)) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(current)) != nil || len(current) > maxPasswordBytes {
 		return fmt.Errorf("%w: current password is incorrect", ErrValidation)
 	}
 	return s.setPassword(userID, next, keepSession)
