@@ -24,6 +24,9 @@ func normalizeCredentials(email, name, password string) (string, string, error) 
 	if email == "" || !strings.Contains(email, "@") {
 		return "", "", fmt.Errorf("%w: valid email is required", ErrValidation)
 	}
+	if email == gitBotEmail {
+		return "", "", fmt.Errorf("%w: %s is reserved for the GitHub user", ErrValidation, gitBotEmail)
+	}
 	if name == "" {
 		return "", "", fmt.Errorf("%w: name is required", ErrValidation)
 	}
@@ -126,6 +129,9 @@ func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 		`SELECT id, email, name, password_hash, role, created_at FROM users WHERE email = ? AND disabled_at IS NULL`,
 		email,
 	).Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Role, &u.CreatedAt)
+	if email == gitBotEmail { // the GitHub user never logs in, whatever its hash
+		err = sql.ErrNoRows
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = compareHash(dummyHash, []byte(password))
 		return nil, ErrUnauthorized
@@ -524,8 +530,12 @@ func (s *Store) ChangePassword(userID, current, next, keepSession string) error 
 
 // ResetPassword is the admin path: set a new password and revoke all sessions.
 func (s *Store) ResetPassword(userID, next string) error {
-	if _, err := s.getUser(userID); err != nil {
+	u, err := s.getUser(userID)
+	if err != nil {
 		return err
+	}
+	if u.Email == gitBotEmail {
+		return fmt.Errorf("%w: the GitHub user cannot log in", ErrValidation)
 	}
 	return s.setPassword(userID, next, "")
 }
