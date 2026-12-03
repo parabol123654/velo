@@ -41,7 +41,7 @@ func (s *Store) CreateFirstAdmin(email, name, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 	if role != "admin" && role != "member" {
 		return nil, fmt.Errorf("%w: role must be admin or member", ErrValidation)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +116,22 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 
 // compareHash is bcrypt's check; a variable so a test can count the calls.
 var compareHash = bcrypt.CompareHashAndPassword
+
+// passwordCost is the bcrypt cost of new password hashes. It stays
+// bcrypt.DefaultCost, the cost of dummyHash, except in tests that call
+// SetPasswordCostForTests.
+var passwordCost = bcrypt.DefaultCost
+
+// SetPasswordCostForTests sets the bcrypt cost of new password hashes and
+// returns a function that restores the previous cost. Test packages that
+// create users call it with bcrypt.MinCost from TestMain, so they run fast
+// (above all under -race); a test whose timing must match production calls
+// it with bcrypt.DefaultCost. Velo itself never calls it.
+func SetPasswordCostForTests(cost int) (restore func()) {
+	prev := passwordCost
+	passwordCost = cost
+	return func() { passwordCost = prev }
+}
 
 // dummyHash is a bcrypt hash (DefaultCost) of a password no one has. Login
 // checks against it when the email has no enabled account, so it takes as
@@ -412,7 +428,7 @@ func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) 
 	if err != nil {
 		return nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +560,7 @@ func (s *Store) setPassword(userID, next, keepSession string) error {
 	if err := validatePassword(next); err != nil {
 		return err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(next), passwordCost)
 	if err != nil {
 		return err
 	}

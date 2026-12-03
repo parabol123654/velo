@@ -11,6 +11,7 @@ import (
 // QA: every refused or accepted login, whatever the shape of the email or
 // password, runs exactly one bcrypt comparison against a DefaultCost hash.
 func TestQALoginOneFullCostCompareForEveryInputShape(t *testing.T) {
+	useRealPasswordCost(t)
 	st := newTestStore(t)
 	admin, err := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
 	if err != nil {
