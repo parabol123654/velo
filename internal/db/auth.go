@@ -442,6 +442,15 @@ func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) 
 	if _, err := usableInvite(s.db, code); err != nil {
 		return nil, err
 	}
+	// The same for a taken email, which would otherwise hash on every retry
+	// of a valid code; the unique index still catches a race.
+	var taken int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE email = ?`, email).Scan(&taken); err != nil {
+		return nil, err
+	}
+	if taken > 0 {
+		return nil, fmt.Errorf("%w: email already registered", ErrConflict)
+	}
 	hash, err := generateHash([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
