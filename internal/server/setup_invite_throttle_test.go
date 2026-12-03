@@ -22,7 +22,7 @@ func postRetry(t *testing.T, url, body string) (int, string) {
 
 // Refused setups and unknown invite codes count as failures for the client
 // IP, as wrong passwords do, so one client cannot keep these public
-// endpoints busy (gap 6).
+// endpoints busy (former Known gap 6 of the 2026-12-03 audit).
 func TestSetupAndAcceptInviteThrottledPerIP(t *testing.T) {
 	t.Run("setup", func(t *testing.T) {
 		ts, srv := newTestServer(t)
