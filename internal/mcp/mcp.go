@@ -83,11 +83,15 @@ func ServeStdio(in io.Reader, out io.Writer, api *client.Client) error {
 func handleRequest(req rpcRequest, api *client.Client) rpcResponse {
 	switch req.Method {
 	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
 		return rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": "2024-11-05",
+				"protocolVersion": negotiateVersion(p.ProtocolVersion),
 				"capabilities": map[string]any{
 					"tools":     map[string]any{},
 					"resources": map[string]any{},
@@ -153,6 +157,10 @@ func handleRequest(req rpcRequest, api *client.Client) rpcResponse {
 			}
 		}
 		text, err := dispatchTool(api, call.Name, call.Arguments)
+		if errors.Is(err, errUnknownTool) {
+			// MCP: an unknown tool is a protocol error, not a tool result.
+			return rpcErr(req, -32602, err.Error())
+		}
 		if err != nil {
 			return rpcResponse{
 				JSONRPC: "2.0",
@@ -268,6 +276,9 @@ func toPrettyJSON(v any) string {
 }
 
 func dispatchTool(api *client.Client, name string, args map[string]any) (string, error) {
+	if _, ok := toolHints[name]; !ok {
+		return "", fmt.Errorf("%w: %s", errUnknownTool, name)
+	}
 	if err := checkIntArgs(args, "priority", "limit", "index"); err != nil {
 		return "", err
 	}
@@ -520,11 +531,69 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		return string(out), nil
 
 	default:
-		return "", fmt.Errorf("unknown tool: %s", name)
+		return "", fmt.Errorf("%w: %s", errUnknownTool, name)
 	}
 }
 
+var errUnknownTool = errors.New("unknown tool")
+
+// latestProtocolVersion is the newest MCP version Velo speaks. It also
+// speaks 2024-11-05, but not 2025-03-26, which requires JSON-RPC batching.
+const latestProtocolVersion = "2025-06-18"
+
+// negotiateVersion answers the client's version when Velo supports it, and
+// otherwise another one Velo supports, as the MCP lifecycle requires: a
+// client asking for 2025-03-26 may know no later version, so it gets
+// 2024-11-05; any other gets the latest.
+func negotiateVersion(asked string) string {
+	switch asked {
+	case "2024-11-05", latestProtocolVersion:
+		return asked
+	case "2025-03-26":
+		return "2024-11-05"
+	}
+	return latestProtocolVersion
+}
+
+// toolHints are each tool's MCP annotations: [readOnly, destructive,
+// idempotent]. No tool reaches outside Velo, so openWorldHint is false.
+var toolHints = map[string][3]bool{
+	"list_projects":  {true, false, true},
+	"get_project":    {true, false, true},
+	"list_users":     {true, false, true},
+	"list_issues":    {true, false, true},
+	"get_issue":      {true, false, true},
+	"search_issues":  {true, false, true},
+	"next_issue":     {true, false, true},
+	"export_project": {true, false, true},
+	"create_issue":   {false, false, false},
+	"add_comment":    {false, false, false},
+	"create_label":   {false, false, false},
+	"create_cycle":   {false, false, false},
+	"update_issue":   {false, true, true}, // overwrites fields
+	"update_cycle":   {false, true, true},
+	"check_item":     {false, false, true},
+	"link_issues":    {false, false, true},
+	"claim_issue":    {false, false, true},
+	"delete_issue":   {false, true, true},
+	"unlink_issues":  {false, true, true},
+}
+
 func toolDefinitions() []map[string]any {
+	tools := toolList()
+	for _, tool := range tools {
+		h := toolHints[tool["name"].(string)]
+		tool["annotations"] = map[string]any{
+			"readOnlyHint":    h[0],
+			"destructiveHint": h[1],
+			"idempotentHint":  h[2],
+			"openWorldHint":   false,
+		}
+	}
+	return tools
+}
+
+func toolList() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "list_projects",

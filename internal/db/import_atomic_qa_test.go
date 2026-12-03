@@ -178,8 +178,8 @@ func TestQAImportFailureAtEveryStageLeavesNothing(t *testing.T) {
 	}
 }
 
-// If deleting the half-imported project fails too, the caller gets both
-// errors, and the first one still decides the kind (a 400 here).
+// If deleting the half-imported project fails too, the caller learns it, and
+// the first error still decides the kind (a 400 here).
 func TestQAImportCleanupFailureIsJoined(t *testing.T) {
 	st := newTestStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
@@ -193,10 +193,14 @@ func TestQAImportCleanupFailureIsJoined(t *testing.T) {
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("want a validation error, got %v", err)
 	}
-	for _, want := range []string{"would make a loop", "removing the half-imported project IMP", "qa cannot delete"} {
+	for _, want := range []string{"would make a loop", "the half-imported project IMP could not be removed"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not contain %q", err, want)
 		}
+	}
+	// The database detail is logged, not returned: a 4xx shows err's text.
+	if strings.Contains(err.Error(), "qa cannot delete") {
+		t.Fatalf("error %q carries the database detail", err)
 	}
 }
 

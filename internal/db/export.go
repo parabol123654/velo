@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strconv"
@@ -295,7 +296,10 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 	defer func() {
 		if err != nil {
 			if _, _, delErr := s.DeleteProject(proj.ID); delErr != nil {
-				err = errors.Join(err, fmt.Errorf("removing the half-imported project %s: %w", proj.Key, delErr))
+				// The caller learns the key is still taken; the database
+				// detail goes to the log, not into a 4xx message.
+				log.Printf("removing the half-imported project %s: %v", proj.Key, delErr)
+				err = errors.Join(err, fmt.Errorf("the half-imported project %s could not be removed", proj.Key))
 			}
 		}
 	}()
