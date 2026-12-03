@@ -9,7 +9,7 @@ import (
 )
 
 // loginLimiter slows down password guessing: after maxFails failed logins
-// within period, a key (client IP or email) is locked until period has passed
+// within period, a key (a client IP) is locked until period has passed
 // since its first failure. State is in memory only; a restart clears it.
 type loginLimiter struct {
 	mu       sync.Mutex
@@ -87,7 +87,7 @@ func (l *loginLimiter) settle(res reservation, failed bool) {
 	defer l.mu.Unlock()
 	for k, w := range res {
 		if l.fails[k] != w {
-			continue // the window expired or was reset meanwhile
+			continue // the window expired meanwhile
 		}
 		w.pending--
 		if failed {
@@ -112,17 +112,12 @@ func (l *loginLimiter) pruneLocked(now time.Time) {
 	}
 }
 
-func (l *loginLimiter) reset(key string) {
-	l.mu.Lock()
-	delete(l.fails, key)
-	l.mu.Unlock()
-}
-
-// loginKeys identifies a login attempt by client IP and by email. The IP is
-// the TCP peer, or with TrustProxy the last X-Forwarded-For address: the one
-// the proxy itself appended. Earlier addresses come from the client and could
-// be forged to escape the limit.
-func (s *Server) loginKeys(r *http.Request, email string) (ipKey, emailKey string) {
+// loginKey identifies the client of a login attempt by IP. There is no key
+// per email: failures from other clients must not lock an account's owner
+// out. The IP is the TCP peer, or with TrustProxy the last X-Forwarded-For
+// address: the one the proxy itself appended. Earlier addresses come from the
+// client and could be forged to escape the limit.
+func (s *Server) loginKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -135,7 +130,7 @@ func (s *Server) loginKeys(r *http.Request, email string) (ipKey, emailKey strin
 			}
 		}
 	}
-	return "ip:" + host, "email:" + strings.ToLower(strings.TrimSpace(email))
+	return "ip:" + host
 }
 
 // parseForwardedIP reads one X-Forwarded-For entry: a bare IP, or one with a
