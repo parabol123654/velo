@@ -195,6 +195,30 @@ func checkIntArgs(args map[string]any, keys ...string) error {
 	return nil
 }
 
+// checkUpdateIssueTypes refuses update_issue arguments of the wrong JSON type,
+// which strArg would turn into text ("42", "map[]") and strSliceArg would drop.
+func checkUpdateIssueTypes(args map[string]any) error {
+	for _, k := range []string{"title", "description", "state", "parent", "assignee", "cycle"} {
+		if v := args[k]; v != nil {
+			if _, ok := v.(string); !ok {
+				return fmt.Errorf("%s must be a string, got %v", k, v)
+			}
+		}
+	}
+	if v := args["labels"]; v != nil {
+		arr, ok := v.([]any)
+		if !ok {
+			return fmt.Errorf("labels must be an array of names, got %v", v)
+		}
+		for _, item := range arr {
+			if _, ok := item.(string); !ok {
+				return fmt.Errorf("labels must be an array of names, got %v", v)
+			}
+		}
+	}
+	return nil
+}
+
 func intPtrArg(args map[string]any, key string) *int {
 	v, ok := args[key]
 	if !ok || v == nil {
@@ -303,35 +327,39 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		if ref == "" {
 			return "", fmt.Errorf("ref is required (e.g. DEV-1)")
 		}
+		if err := checkUpdateIssueTypes(args); err != nil {
+			return "", err
+		}
+		// A missing key or null keeps the field, as over HTTP.
 		var patch db.UpdateIssueInput
-		if _, ok := args["title"]; ok {
+		if args["title"] != nil {
 			s := strArg(args, "title")
 			patch.Title = &s
 		}
-		if _, ok := args["description"]; ok {
+		if args["description"] != nil {
 			s := strArg(args, "description")
 			patch.Description = &s
 		}
-		if _, ok := args["state"]; ok {
+		if args["state"] != nil {
 			s := strArg(args, "state")
 			patch.StateID = &s
 		}
 		if p := intPtrArg(args, "priority"); p != nil {
 			patch.Priority = p
 		}
-		if _, ok := args["parent"]; ok {
+		if args["parent"] != nil {
 			s := strArg(args, "parent")
 			patch.ParentID = &s
 		}
-		if _, ok := args["assignee"]; ok {
+		if args["assignee"] != nil {
 			s := strArg(args, "assignee")
 			patch.AssigneeID = &s
 		}
-		if _, ok := args["cycle"]; ok {
+		if args["cycle"] != nil {
 			s := strArg(args, "cycle")
 			patch.CycleID = &s
 		}
-		if _, ok := args["labels"]; ok {
+		if args["labels"] != nil {
 			lbs := strSliceArg(args, "labels")
 			patch.LabelIDs = &lbs
 		}
@@ -543,7 +571,7 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "update_issue",
-			"description": "Update an existing issue's workflow state (e.g. 'In Progress', 'In Review', 'Done'), priority, title, description, assignee, cycle, parent, or labels. Pass an empty string to clear assignee, cycle or parent.",
+			"description": "Update an existing issue's workflow state (e.g. 'In Progress', 'In Review', 'Done'), priority, title, description, assignee, cycle, parent, or labels. Omit a field or pass null to keep it; pass an empty string to clear assignee, cycle or parent.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
