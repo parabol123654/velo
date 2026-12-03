@@ -35,13 +35,14 @@ type contextKey int
 const userCtxKey contextKey = 1
 
 type Server struct {
-	store      *db.Store
-	uploadsDir string
-	hub        *SSEHub
-	staticFS   fs.FS
-	mux        *http.ServeMux
-	logins     *loginLimiter
-	gitMu      sync.Mutex // one webhook delivery at a time, so redeliveries do not duplicate comments
+	store       *db.Store
+	uploadsDir  string
+	hub         *SSEHub
+	staticFS    fs.FS
+	mux         *http.ServeMux
+	logins      *loginLimiter
+	gitMu       sync.Mutex // one webhook delivery at a time, so redeliveries do not duplicate comments
+	crossOrigin *http.CrossOriginProtection
 
 	// GitHubWebhookSecret enables POST /api/webhooks/github when non-empty.
 	GitHubWebhookSecret string
@@ -57,12 +58,13 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
 	}
 	s := &Server{
-		store:      store,
-		uploadsDir: uploadsDir,
-		hub:        NewSSEHub(),
-		staticFS:   staticFS,
-		mux:        http.NewServeMux(),
-		logins:     newLoginLimiter(),
+		store:       store,
+		uploadsDir:  uploadsDir,
+		hub:         NewSSEHub(),
+		staticFS:    staticFS,
+		mux:         http.NewServeMux(),
+		logins:      newLoginLimiter(),
+		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	s.hub.stillValid = func(r *http.Request) bool {
 		_, _, err := s.authenticateRequest(r)
@@ -81,6 +83,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
+	// A browser write from another site could ride on the session cookie
+	// (CSRF). Only a Bearer header replaces the cookie (authenticateRequest),
+	// and a browser never adds one by itself, so every other request is
+	// checked, one with another scheme such as Basic included.
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Authorization"))), "bearer ") {
+		if err := s.crossOrigin.Check(r); err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request refused"})
+			return
+		}
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
