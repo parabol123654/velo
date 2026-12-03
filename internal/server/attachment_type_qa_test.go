@@ -156,6 +156,9 @@ func TestQAAttachmentServedTypeMatrix(t *testing.T) {
 					if !strings.HasPrefix(cd, "attachment") {
 						t.Errorf("%s: want download, got disposition %q (type %q)", label, cd, ct)
 					}
+					if ct != "application/octet-stream" && !strings.HasPrefix(ct, "multipart/byteranges") {
+						t.Errorf("%s: download served as %q, want application/octet-stream", label, ct)
+					}
 				}
 				// Never inline with a type outside the four.
 				if cd == "" && !qaSafeInline[ct] && !strings.HasPrefix(ct, "multipart/byteranges") {
