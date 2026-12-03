@@ -209,8 +209,12 @@ func TestQAMCPUpdateCycleStdio(t *testing.T) {
 	if !listed {
 		t.Errorf("update_cycle not in tools/list")
 	}
-	if rs[1].Result.IsError || len(rs[1].Result.Content) == 0 || !strings.Contains(rs[1].Result.Content[0].Text, `"status": "active"`) || strings.Contains(rs[1].Result.Content[0].Text, "2026-12-14") || !strings.Contains(rs[1].Result.Content[0].Text, "2026-12-01") {
+	// Compare fields, not the text: created_at can contain any date.
+	var updated db.Cycle
+	if rs[1].Result.IsError || len(rs[1].Result.Content) == 0 || json.Unmarshal([]byte(rs[1].Result.Content[0].Text), &updated) != nil {
 		t.Errorf("update: %+v", rs[1].Result)
+	} else if updated.Status != "active" || updated.StartDate != "2026-12-01" || updated.EndDate != "" {
+		t.Errorf("update: want active, start 2026-12-01, no end date; got %+v", updated)
 	}
 	if !rs[2].Result.IsError {
 		t.Errorf("invalid status not an error result: %+v", rs[2].Result)

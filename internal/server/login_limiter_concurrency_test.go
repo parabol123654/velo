@@ -7,11 +7,16 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/parabol123654/velo/internal/db"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Wrong passwords sent all at once must not all get past the limiter: the
 // limit is checked and the attempt counted in one step, before bcrypt.
 func TestConcurrentWrongLoginsAreLimited(t *testing.T) {
+	// A real bcrypt cost keeps requests in flight long enough to overlap.
+	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
 	ts, _ := newTestServer(t)
 	call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
 	var wg sync.WaitGroup
