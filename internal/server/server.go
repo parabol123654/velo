@@ -113,8 +113,19 @@ func writeErr(w http.ResponseWriter, err error) {
 
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := dec.Decode(dst); err != nil {
+	if err := decodeOne(dec, dst); err != nil {
 		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
+	}
+	return nil
+}
+
+// decodeOne decodes one JSON value and refuses anything after it.
+func decodeOne(dec *json.Decoder, dst any) error {
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("unexpected data after the JSON value")
 	}
 	return nil
 }
@@ -328,15 +339,20 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ipKey, emailKey := s.loginKeys(r, body.Email)
-	if wait := s.logins.retryAfter(ipKey, emailKey); wait > 0 {
+	// Count the attempt before bcrypt, so requests sent at once cannot all
+	// get past the limit; give it back unless the password was wrong.
+	res, wait := s.logins.reserve(ipKey, emailKey)
+	if wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed logins; try again later"})
 		return
 	}
-	u, err := s.store.AuthenticatePassword(body.Email, body.Password)
-	if errors.Is(err, db.ErrUnauthorized) {
-		s.logins.fail(ipKey, emailKey)
-	}
+	var u *db.User
+	var err error
+	func() {
+		defer func() { s.logins.settle(res, errors.Is(err, db.ErrUnauthorized)) }() // even on a panic
+		u, err = s.store.AuthenticatePassword(body.Email, body.Password)
+	}()
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -521,7 +537,14 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		db.TokenScope
 	}
-	_ = decodeJSON(r, &body)
+	// Strict: a scope that does not parse, or a misspelled scope field,
+	// must not leave a token for every project with write access.
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	dec.DisallowUnknownFields()
+	if err := decodeOne(dec, &body); err != nil {
+		writeErr(w, fmt.Errorf("%w: invalid token request: %v", db.ErrValidation, err))
+		return
+	}
 	raw, meta, err := s.store.CreateAPIToken(currentUser(r).ID, body.Name, body.TokenScope)
 	if err != nil {
 		writeErr(w, err)
@@ -555,7 +578,10 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Role string `json:"role"`
 	}
-	_ = decodeJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, err)
+		return
+	}
 	inv, err := s.store.CreateInvite(currentUser(r).ID, body.Role, 7*24*time.Hour)
 	if err != nil {
 		writeErr(w, err)
@@ -1237,13 +1263,23 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	}
 
 	md := fmt.Sprintf("[%s](%s)", att.Filename, att.URL)
-	if strings.HasPrefix(ct, "image/") {
+	if inlineImage(ct) { // others (an SVG, say) download, so they would show as broken images
 		md = "!" + md
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"attachment": att,
 		"markdown":   md,
 	})
+}
+
+// inlineImage reports whether an upload of this type is shown inline; any
+// other is served as a download.
+func inlineImage(contentType string) bool {
+	switch contentType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return true
+	}
+	return false
 }
 
 func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
@@ -1261,18 +1297,37 @@ func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	fullPath := filepath.Join(s.uploadsDir, att.StorageName)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	safeInline := att.ContentType == "image/png" || att.ContentType == "image/jpeg" || att.ContentType == "image/gif" || att.ContentType == "image/webp"
-	if safeInline {
+	// Open before the download headers, so an error is a plain JSON reply.
+	// ServeContent, not ServeFile: ServeFile redirects a path ending in
+	// /index.html, which made an upload with that name unreachable.
+	f, err := os.Open(filepath.Join(s.uploadsDir, att.StorageName))
+	if errors.Is(err, fs.ErrNotExist) {
+		writeErr(w, db.ErrNotFound)
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if inlineImage(att.ContentType) {
 		// The type that made it safe inline, not one ServeFile would guess
 		// from the file name (an .svg uploaded as image/png).
 		w.Header().Set("Content-Type", att.ContentType)
 	} else {
+		// A download, never a page: not the type ServeFile would guess
+		// from the file name (text/html for an .html upload).
+		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.Filename))
 	}
-	http.ServeFile(w, r, fullPath)
+	http.ServeContent(w, r, att.Filename, fi.ModTime(), f)
 }
 
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
