@@ -25,6 +25,9 @@ func normalizeCredentials(email, name, password string) (string, string, error) 
 	if email == "" || !strings.Contains(email, "@") {
 		return "", "", fmt.Errorf("%w: valid email is required", ErrValidation)
 	}
+	if email == gitBotEmail {
+		return "", "", fmt.Errorf("%w: %s is reserved for the GitHub user", ErrValidation, gitBotEmail)
+	}
 	if name == "" {
 		return "", "", fmt.Errorf("%w: name is required", ErrValidation)
 	}
@@ -39,7 +42,7 @@ func (s *Store) CreateFirstAdmin(email, name, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +90,7 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 	if role != "admin" && role != "member" {
 		return nil, fmt.Errorf("%w: role must be admin or member", ErrValidation)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +118,22 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 // compareHash is bcrypt's check; a variable so a test can count the calls.
 var compareHash = bcrypt.CompareHashAndPassword
 
+// passwordCost is the bcrypt cost of new password hashes. It stays
+// bcrypt.DefaultCost, the cost of dummyHash, except in tests that call
+// SetPasswordCostForTests.
+var passwordCost = bcrypt.DefaultCost
+
+// SetPasswordCostForTests sets the bcrypt cost of new password hashes and
+// returns a function that restores the previous cost. Test packages that
+// create users call it with bcrypt.MinCost from TestMain, so they run fast
+// (above all under -race); a test whose timing must match production calls
+// it with bcrypt.DefaultCost. Velo itself never calls it.
+func SetPasswordCostForTests(cost int) (restore func()) {
+	prev := passwordCost
+	passwordCost = cost
+	return func() { passwordCost = prev }
+}
+
 // dummyHash is a bcrypt hash (DefaultCost) of a password no one has. Login
 // checks against it when the email has no enabled account, so it takes as
 // long as a wrong password and its timing does not reveal which emails exist.
@@ -127,6 +146,9 @@ func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 		`SELECT id, email, name, password_hash, role, created_at FROM users WHERE email = ? AND disabled_at IS NULL`,
 		email,
 	).Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Role, &u.CreatedAt)
+	if email == gitBotEmail { // the GitHub user never logs in, whatever its hash
+		err = sql.ErrNoRows
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = compareHash(dummyHash, []byte(password))
 		return nil, ErrUnauthorized
@@ -409,7 +431,7 @@ func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) 
 	if err != nil {
 		return nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -533,8 +555,12 @@ func (s *Store) ChangePassword(userID, current, next, keepSession string) error 
 
 // ResetPassword is the admin path: set a new password and revoke all sessions.
 func (s *Store) ResetPassword(userID, next string) error {
-	if _, err := s.getUser(userID); err != nil {
+	u, err := s.getUser(userID)
+	if err != nil {
 		return err
+	}
+	if u.Email == gitBotEmail {
+		return fmt.Errorf("%w: the GitHub user cannot log in", ErrValidation)
 	}
 	return s.setPassword(userID, next, "")
 }
@@ -543,7 +569,7 @@ func (s *Store) setPassword(userID, next, keepSession string) error {
 	if err := validatePassword(next); err != nil {
 		return err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(next), passwordCost)
 	if err != nil {
 		return err
 	}
