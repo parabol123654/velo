@@ -120,6 +120,11 @@ func writeErr(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, db.ErrForbidden):
 		status = http.StatusForbidden
+	default:
+		// The message may hold database or library details: log it, do not send it.
+		log.Printf("internal error: %v", err)
+		writeJSON(w, status, map[string]string{"error": "internal server error"})
+		return
 	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
