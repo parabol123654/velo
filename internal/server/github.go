@@ -67,8 +67,7 @@ type ghPush struct {
 		Message string `json:"message"`
 		URL     string `json:"url"`
 		Author  struct {
-			Name  string `json:"name"`
-			Email string `json:"email"`
+			Name string `json:"name"`
 		} `json:"author"`
 	} `json:"commits"`
 }
@@ -103,6 +102,8 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.gitMu.Lock()
+	defer s.gitMu.Unlock()
 	switch r.Header.Get("X-GitHub-Event") {
 	case "push":
 		var p ghPush
@@ -124,6 +125,7 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGitHubPush(p ghPush) error {
 	onDefault := p.Repository.DefaultBranch != "" && p.Ref == "refs/heads/"+p.Repository.DefaultBranch
+	var actor string
 	for _, c := range p.Commits {
 		closes, mentions := parseRefs(c.Message)
 		if !onDefault {
@@ -134,9 +136,12 @@ func (s *Server) handleGitHubPush(p ghPush) error {
 		if len(closes)+len(mentions) == 0 {
 			continue
 		}
-		actor, err := s.store.UserIDForGitEmail(c.Author.Email)
-		if err != nil {
-			return err
+		if actor == "" {
+			id, err := s.store.GitHubUserID()
+			if err != nil {
+				return err
+			}
+			actor = id
 		}
 		short := c.ID
 		if len(short) > 7 {
@@ -166,7 +171,7 @@ func (s *Server) handleGitHubPullRequest(p ghPullRequest) error {
 	if len(closes)+len(mentions) == 0 {
 		return nil
 	}
-	actor, err := s.store.UserIDForGitEmail("")
+	actor, err := s.store.GitHubUserID()
 	if err != nil {
 		return err
 	}
