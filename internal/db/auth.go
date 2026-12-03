@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -23,6 +24,9 @@ func normalizeCredentials(email, name, password string) (string, string, error) 
 	name = strings.TrimSpace(name)
 	if email == "" || !strings.Contains(email, "@") {
 		return "", "", fmt.Errorf("%w: valid email is required", ErrValidation)
+	}
+	if email == gitBotEmail {
+		return "", "", fmt.Errorf("%w: %s is reserved for the GitHub user", ErrValidation, gitBotEmail)
 	}
 	if name == "" {
 		return "", "", fmt.Errorf("%w: name is required", ErrValidation)
@@ -45,7 +49,7 @@ func (s *Store) CreateFirstAdmin(email, name, password string) (*User, error) {
 	} else if has {
 		return nil, fmt.Errorf("%w: initial admin already exists", ErrConflict)
 	}
-	hash, err := generateHash([]byte(password), bcrypt.DefaultCost)
+	hash, err := generateHash([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +97,7 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 	if role != "admin" && role != "member" {
 		return nil, fmt.Errorf("%w: role must be admin or member", ErrValidation)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +128,22 @@ var compareHash = bcrypt.CompareHashAndPassword
 // generateHash is bcrypt's hash, a variable for the same reason.
 var generateHash = bcrypt.GenerateFromPassword
 
+// passwordCost is the bcrypt cost of new password hashes. It stays
+// bcrypt.DefaultCost, the cost of dummyHash, except in tests that call
+// SetPasswordCostForTests.
+var passwordCost = bcrypt.DefaultCost
+
+// SetPasswordCostForTests sets the bcrypt cost of new password hashes and
+// returns a function that restores the previous cost. Test packages that
+// create users call it with bcrypt.MinCost from TestMain, so they run fast
+// (above all under -race); a test whose timing must match production calls
+// it with bcrypt.DefaultCost. Velo itself never calls it.
+func SetPasswordCostForTests(cost int) (restore func()) {
+	prev := passwordCost
+	passwordCost = cost
+	return func() { passwordCost = prev }
+}
+
 // dummyHash is a bcrypt hash (DefaultCost) of a password no one has. Login
 // checks against it when the email has no enabled account, so it takes as
 // long as a wrong password and its timing does not reveal which emails exist.
@@ -136,6 +156,9 @@ func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 		`SELECT id, email, name, password_hash, role, created_at FROM users WHERE email = ? AND disabled_at IS NULL`,
 		email,
 	).Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Role, &u.CreatedAt)
+	if email == gitBotEmail { // the GitHub user never logs in, whatever its hash
+		err = sql.ErrNoRows
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = compareHash(dummyHash, []byte(password))
 		return nil, ErrUnauthorized
@@ -143,7 +166,9 @@ func (s *Store) AuthenticatePassword(email, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := compareHash([]byte(u.PasswordHash), []byte(password)); err != nil {
+	// bcrypt reads only 72 bytes, so a longer password would match on its
+	// prefix; no stored password is longer, so refuse it after the compare.
+	if err := compareHash([]byte(u.PasswordHash), []byte(password)); err != nil || len(password) > maxPasswordBytes {
 		return nil, ErrUnauthorized
 	}
 	return &u, nil
@@ -451,7 +476,7 @@ func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) 
 	if taken > 0 {
 		return nil, fmt.Errorf("%w: email already registered", ErrConflict)
 	}
-	hash, err := generateHash([]byte(password), bcrypt.DefaultCost)
+	hash, err := generateHash([]byte(password), passwordCost)
 	if err != nil {
 		return nil, err
 	}
@@ -536,9 +561,15 @@ func (s *Store) getUser(id string) (*User, error) {
 	return &u, nil
 }
 
+// maxPasswordBytes is bcrypt's limit: it reads no more.
+const maxPasswordBytes = 72
+
 func validatePassword(password string) error {
-	if len(password) < 6 {
+	if utf8.RuneCountInString(password) < 6 {
 		return fmt.Errorf("%w: password must be at least 6 characters", ErrValidation)
+	}
+	if len(password) > maxPasswordBytes {
+		return fmt.Errorf("%w: password must be at most 72 bytes", ErrValidation)
 	}
 	return nil
 }
@@ -550,7 +581,7 @@ func (s *Store) ChangePassword(userID, current, next, keepSession string) error 
 	if err != nil {
 		return err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(current)) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(current)) != nil || len(current) > maxPasswordBytes {
 		return fmt.Errorf("%w: current password is incorrect", ErrValidation)
 	}
 	return s.setPassword(userID, next, keepSession)
@@ -558,8 +589,12 @@ func (s *Store) ChangePassword(userID, current, next, keepSession string) error 
 
 // ResetPassword is the admin path: set a new password and revoke all sessions.
 func (s *Store) ResetPassword(userID, next string) error {
-	if _, err := s.getUser(userID); err != nil {
+	u, err := s.getUser(userID)
+	if err != nil {
 		return err
+	}
+	if u.Email == gitBotEmail {
+		return fmt.Errorf("%w: the GitHub user cannot log in", ErrValidation)
 	}
 	return s.setPassword(userID, next, "")
 }
@@ -568,7 +603,7 @@ func (s *Store) setPassword(userID, next, keepSession string) error {
 	if err := validatePassword(next); err != nil {
 		return err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(next), passwordCost)
 	if err != nil {
 		return err
 	}

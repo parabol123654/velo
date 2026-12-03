@@ -27,7 +27,7 @@ function stub429() {
 function fill(withName: boolean) {
   if (withName) fireEvent.change(screen.getByPlaceholderText('Ada Lovelace'), { target: { value: 'Ada' } });
   fireEvent.change(screen.getByPlaceholderText('dev@local.team'), { target: { value: 'ada@velo.dev' } });
-  fireEvent.change(screen.getByPlaceholderText('At least 6 characters'), { target: { value: 'password123' } });
+  fireEvent.change(screen.getByPlaceholderText('6 characters to 72 bytes'), { target: { value: 'password123' } });
 }
 
 describe('AuthScreen 429 handling', () => {
