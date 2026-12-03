@@ -314,7 +314,7 @@ export function SettingsModal({
                               <button
                                 className={linkBtn}
                                 onClick={() => {
-                                  const pw = prompt(`New password for ${u.email} (min 6 characters):`);
+                                  const pw = prompt(`New password for ${u.email} (6 characters to 72 bytes):`);
                                   if (pw) void userAction(() => api.resetPassword(u.id, pw));
                                 }}
                               >
@@ -379,7 +379,7 @@ export function SettingsModal({
                     type="password"
                     value={newPass}
                     onChange={(e) => setNewPass(e.target.value)}
-                    placeholder="New password (min 6)"
+                    placeholder="New password (6 characters to 72 bytes)"
                     autoComplete="new-password"
                     className="flex-1 px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
                   />
