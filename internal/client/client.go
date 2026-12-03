@@ -81,6 +81,14 @@ type Client struct {
 	http    *http.Client
 }
 
+// APIError is an error answer from the server.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("API %d: %s", e.Status, e.Message) }
+
 func New(baseURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
@@ -137,9 +145,9 @@ func (c *Client) doRaw(method, path string, body io.Reader) ([]byte, error) {
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(raw, &apiErr) == nil && apiErr.Error != "" {
-			return nil, fmt.Errorf("API %d: %s", resp.StatusCode, apiErr.Error)
+			return nil, &APIError{Status: resp.StatusCode, Message: apiErr.Error}
 		}
-		return nil, fmt.Errorf("API %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, &APIError{Status: resp.StatusCode, Message: strings.TrimSpace(string(raw))}
 	}
 	return raw, nil
 }
@@ -309,13 +317,15 @@ func (c *Client) FindCycle(project, ref string) (*db.Cycle, error) {
 }
 
 // ExportProject returns the project as Markdown ("markdown") or a JSON bundle ("json").
+// A big project takes a while, so this call waits as long as an import.
 func (c *Client) ExportProject(ref, format string) ([]byte, error) {
-	return c.doRaw("GET", "/api/projects/"+url.PathEscape(ref)+"/export?format="+url.QueryEscape(format), nil)
+	return c.long().doRaw("GET", "/api/projects/"+url.PathEscape(ref)+"/export?format="+url.QueryEscape(format), nil)
 }
 
 // ImportProject creates a project from a JSON bundle made by ExportProject.
+// It waits as long as the export.
 func (c *Client) ImportProject(bundle []byte) (*db.Project, error) {
-	raw, err := c.doRaw("POST", "/api/projects/import", bytes.NewReader(bundle))
+	raw, err := c.long().doRaw("POST", "/api/projects/import", bytes.NewReader(bundle))
 	if err != nil {
 		return nil, err
 	}
@@ -331,13 +341,20 @@ func (c *Client) ImportIssues(project string, batch *db.ImportBatch, dryRun bool
 	if dryRun {
 		path += "?dry_run=1"
 	}
-	long := *c
-	long.http = &http.Client{Timeout: 10 * time.Minute}
 	var out db.ImportResult
-	if err := long.do("POST", path, batch, &out); err != nil {
+	if err := c.long().do("POST", path, batch, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// long returns a copy of c for calls that may take minutes.
+func (c *Client) long() *Client {
+	l := *c
+	h := *c.http
+	h.Timeout = 10 * time.Minute
+	l.http = &h
+	return &l
 }
 
 // LinkIssues records "ref kind target", kind being blocks, blocked_by,
@@ -376,12 +393,16 @@ func (c *Client) ClaimIssue(ref string) (*db.Issue, error) {
 	return &out, err
 }
 
-// CheckItem checks or unchecks a checklist item, chosen by text or 1-based index.
-func (c *Client) CheckItem(ref, item string, index int, checked bool) (*db.Issue, error) {
+// CheckItem checks or unchecks a checklist item, chosen by text or 1-based
+// index. With an index, a non-empty expect is the text that item must still
+// have (ignoring case), else the call fails and nothing changes.
+func (c *Client) CheckItem(ref, item string, index int, expect string, checked bool) (*db.Issue, error) {
+	body := map[string]any{"item": item, "index": index, "checked": checked}
+	if expect != "" {
+		body["expect"] = expect
+	}
 	var out db.Issue
-	err := c.do("POST", "/api/issues/"+url.PathEscape(ref)+"/checklist", map[string]any{
-		"item": item, "index": index, "checked": checked,
-	}, &out)
+	err := c.do("POST", "/api/issues/"+url.PathEscape(ref)+"/checklist", body, &out)
 	return &out, err
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/parabol123654/velo/internal/db"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type qaLoginResult struct {
@@ -91,6 +92,8 @@ const qaRight = `{"email":"admin@velo.dev","password":"password123"}`
 // QA: several bursts of wrong passwords for one email from one IP: at most
 // 5 are checked (401) in the window, every other one is 429.
 func TestQAConcurrentWrongBurstsOneEmailOneIP(t *testing.T) {
+	// A real bcrypt cost keeps requests in flight long enough to overlap.
+	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
 	ts, srv := qaSetupAdmin(t)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	srv.logins.now = func() time.Time { return now }
@@ -124,6 +127,8 @@ func TestQAConcurrentWrongBurstsOneEmailOneIP(t *testing.T) {
 
 // QA: one IP, many different emails at once: the IP key caps checks at 5.
 func TestQAConcurrentWrongManyEmailsOneIP(t *testing.T) {
+	// A real bcrypt cost keeps requests in flight long enough to overlap.
+	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
 	ts, _ := qaSetupAdmin(t)
 	checked := 0
 	for round := 0; round < 3; round++ {
@@ -145,6 +150,8 @@ func TestQAConcurrentWrongManyEmailsOneIP(t *testing.T) {
 // QA: with TrustProxy, one email from many forwarded IPs at once: the email
 // key caps checks at 5.
 func TestQAConcurrentWrongOneEmailManyIPs(t *testing.T) {
+	// A real bcrypt cost keeps requests in flight long enough to overlap.
+	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
 	ts, srv := qaSetupAdmin(t)
 	srv.TrustProxy = true
 	checked := 0
@@ -171,6 +178,8 @@ func TestQAConcurrentWrongOneEmailManyIPs(t *testing.T) {
 // QA: concurrent correct logins never count: each is 200 or a brief 429 hold,
 // and afterwards no counter is left.
 func TestQAConcurrentCorrectLogins(t *testing.T) {
+	// A real bcrypt cost keeps requests in flight long enough to overlap.
+	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
 	ts, srv := qaSetupAdmin(t)
 	for round := 0; round < 3; round++ {
 		ok := 0
@@ -201,6 +210,8 @@ func TestQAConcurrentCorrectLogins(t *testing.T) {
 // QA: at the limit (4 failures), correct and wrong attempts at once: at most
 // one more failure is counted, and the final state is consistent.
 func TestQAMixedAtLimit(t *testing.T) {
+	// A real bcrypt cost keeps requests in flight long enough to overlap.
+	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
 	for iter := 0; iter < 5; iter++ {
 		ts, srv := qaSetupAdmin(t)
 		for i := 0; i < 4; i++ {
