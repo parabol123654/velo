@@ -100,7 +100,7 @@ It claims the issue, runs the command (without a shell; `{prompt}` and `{issue}`
 
 Start Velo with `--github-secret <secret>`. In the GitHub repo, add a webhook (Settings > Webhooks) with payload URL `https://<your-velo-host>/api/webhooks/github`, content type `application/json`, the same secret, and the events "Pushes" and "Pull requests". Velo must be reachable from GitHub.
 
-Commits and pull requests that mention `DEV-42` get a comment on DEV-42. `Fixes`, `Closes` or `Resolves DEV-42` on the default branch, or in a pull request merged into it, moves the issue to Done.
+Commits and pull requests that mention `DEV-42` get a comment on DEV-42. `Fixes`, `Closes` or `Resolves DEV-42` on the default branch, or in a pull request merged into it, moves the issue to Done. These comments are posted by a built-in "GitHub" user and name the commit author.
 
 ## Backup
 

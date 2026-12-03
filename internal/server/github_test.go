@@ -96,7 +96,9 @@ func TestGitHubWebhook(t *testing.T) {
 		t.Fatalf("DEV-2 state = %q, want Todo", got)
 	}
 	c1 := comments("DEV-1")
-	if len(c1) != 1 || c1[0].AuthorName != "Dev" || !strings.Contains(c1[0].Body, "Closed by commit [`abc1234`]") {
+	// Posted by the GitHub user, naming the commit author: a commit's email
+	// is whatever its committer typed, so it never picks a Velo user.
+	if len(c1) != 1 || c1[0].AuthorName != "GitHub" || !strings.Contains(c1[0].Body, "Closed by commit [`abc1234`]") || !strings.Contains(c1[0].Body, " (Dev): Fixes DEV-1") {
 		t.Fatalf("DEV-1 comments = %+v", c1)
 	}
 	if c2 := comments("DEV-2"); len(c2) != 1 || !strings.Contains(c2[0].Body, "Referenced in commit") {
