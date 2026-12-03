@@ -12,8 +12,8 @@ import (
 )
 
 // QA for --trust-proxy (Known gap 10): every endpoint that sets the session
-// cookie, odd X-Forwarded-Proto / X-Forwarded-For values, and the throttle's
-// email counter with the flag on.
+// cookie, odd X-Forwarded-Proto / X-Forwarded-For values, and the throttle
+// with the flag on (it counts clients, never emails).
 
 const qaAdminSetup = `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`
 const qaAdminCreds = `{"email":"admin@velo.dev","password":"password123"}`
@@ -444,9 +444,9 @@ func TestQAForwardedForIgnoredWithoutFlag(t *testing.T) {
 	}
 }
 
-// With the flag, rotating X-Forwarded-For does not escape the email counter,
-// and the lock also blocks the correct password.
-func TestQAEmailCounterWithFlag(t *testing.T) {
+// With the flag, failures for an email from other clients do not lock its
+// owner out, whatever the case or spacing of the email.
+func TestQANoEmailCounterWithFlag(t *testing.T) {
 	ts, srv := newTestServer(t)
 	call(t, "POST", ts.URL+"/api/auth/setup", "", qaAdminSetup)
 	srv.TrustProxy = true
@@ -461,21 +461,15 @@ func TestQAEmailCounterWithFlag(t *testing.T) {
 		xff := map[string][]string{"X-Forwarded-For": {"198.51.100.99"}}
 		resp := qaPost(t, http.DefaultClient, ts.URL+"/api/auth/login",
 			`{"email":"`+email+`","password":"password123"}`, xff)
-		if resp.StatusCode != http.StatusTooManyRequests {
-			t.Errorf("email %q from a new IP: %d, want 429", email, resp.StatusCode)
-		}
-		if resp.Header.Get("Retry-After") == "" {
-			t.Errorf("email %q: no Retry-After", email)
-		}
-		if c := sessionCookie(resp); c != "" {
-			t.Errorf("429 set a cookie: %s", c)
+		if resp.StatusCode != http.StatusOK || sessionCookie(resp) == "" {
+			t.Errorf("email %q from a new IP: %d, want 200 with a session", email, resp.StatusCode)
 		}
 	}
 }
 
-// With the flag, a successful login clears the email counter but not the
-// client's IP counter.
-func TestQASuccessClearsEmailCounterWithFlag(t *testing.T) {
+// With the flag, failures spread over many clients never lock the account,
+// and a successful login does not clear the client's IP counter.
+func TestQASpreadFailuresNeverLockWithFlag(t *testing.T) {
 	ts, srv := newTestServer(t)
 	call(t, "POST", ts.URL+"/api/auth/setup", "", qaAdminSetup)
 	srv.TrustProxy = true
@@ -494,7 +488,7 @@ func TestQASuccessClearsEmailCounterWithFlag(t *testing.T) {
 			}
 		}
 		if c := login(qaAdminCreds, fresh()); c != http.StatusOK {
-			t.Fatalf("round %d: correct login %d, want 200 (email counter not cleared?)", round, c)
+			t.Fatalf("round %d: correct login %d, want 200", round, c)
 		}
 	}
 
