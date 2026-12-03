@@ -310,7 +310,14 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	u, err := s.store.CreateFirstAdmin(body.Email, body.Name, body.Password)
+	var u *db.User
+	ok, err := s.throttledByIP(w, r, db.ErrConflict, func() (err error) {
+		u, err = s.store.CreateFirstAdmin(body.Email, body.Name, body.Password)
+		return err
+	})
+	if !ok {
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -322,6 +329,22 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, r, tok, exp)
 	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "session_token": tok})
+}
+
+// throttledByIP runs do holding a place in the client IP's counter, the one
+// login uses, so a refused setup or an unknown invite code counts like a
+// wrong password: it is a failure when do's error is failure. When the IP is
+// locked out it answers 429 itself and returns false.
+func (s *Server) throttledByIP(w http.ResponseWriter, r *http.Request, failure error, do func() error) (ok bool, err error) {
+	ipKey, _ := s.loginKeys(r, "")
+	res, wait := s.logins.reserve(ipKey)
+	if wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again later"})
+		return false, nil
+	}
+	defer func() { s.logins.settle(res, errors.Is(err, failure)) }() // even on a panic
+	return true, do()
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -390,7 +413,14 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	u, err := s.store.AcceptInvite(body.Code, body.Email, body.Name, body.Password)
+	var u *db.User
+	ok, err := s.throttledByIP(w, r, db.ErrNotFound, func() (err error) {
+		u, err = s.store.AcceptInvite(body.Code, body.Email, body.Name, body.Password)
+		return err
+	})
+	if !ok {
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

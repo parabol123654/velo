@@ -38,7 +38,14 @@ func (s *Store) CreateFirstAdmin(email, name, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	// Refuse before bcrypt, so setup on an installed server costs no CPU;
+	// the transaction checks again for a setup racing this one.
+	if has, err := s.HasUsers(); err != nil {
+		return nil, err
+	} else if has {
+		return nil, fmt.Errorf("%w: initial admin already exists", ErrConflict)
+	}
+	hash, err := generateHash([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +120,9 @@ func (s *Store) CreateUserDirect(email, name, password, role string) (*User, err
 
 // compareHash is bcrypt's check; a variable so a test can count the calls.
 var compareHash = bcrypt.CompareHashAndPassword
+
+// generateHash is bcrypt's hash, a variable for the same reason.
+var generateHash = bcrypt.GenerateFromPassword
 
 // dummyHash is a bcrypt hash (DefaultCost) of a password no one has. Login
 // checks against it when the email has no enabled account, so it takes as
@@ -401,25 +411,12 @@ func (s *Store) ListInvites() ([]Invite, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) {
-	email, name, err := normalizeCredentials(email, name, password)
-	if err != nil {
-		return nil, err
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
+// usableInvite returns the invite with this code: ErrNotFound if there is
+// none, ErrValidation if it expired or was used.
+func usableInvite(q rowQuerier, code string) (*Invite, error) {
 	var inv Invite
 	var usedBy sql.NullString
-	err = tx.QueryRow(
+	err := q.QueryRow(
 		`SELECT id, role, used_by, expires_at FROM invites WHERE code = ?`,
 		strings.TrimSpace(code),
 	).Scan(&inv.ID, &inv.Role, &usedBy, &inv.ExpiresAt)
@@ -431,6 +428,34 @@ func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) 
 	}
 	if usedBy.Valid || time.Now().UTC().After(inv.ExpiresAt) {
 		return nil, fmt.Errorf("%w: invite expired or already used", ErrValidation)
+	}
+	return &inv, nil
+}
+
+func (s *Store) AcceptInvite(code, email, name, password string) (*User, error) {
+	email, name, err := normalizeCredentials(email, name, password)
+	if err != nil {
+		return nil, err
+	}
+	// Check the code before bcrypt, so a bad one costs no CPU; check it again
+	// in the transaction, since another request may have used it meanwhile.
+	if _, err := usableInvite(s.db, code); err != nil {
+		return nil, err
+	}
+	hash, err := generateHash([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	inv, err := usableInvite(tx, code)
+	if err != nil {
+		return nil, err
 	}
 
 	u := &User{
