@@ -354,9 +354,8 @@ func TestQAImportProjectOversizedAuth(t *testing.T) {
 
 // A body over 32 MB whose JSON value ends before the limit (the rest is
 // whitespace, say a file padded or with a long tail) is still bigger than
-// the limit, so SPEC.md says the 400 must say so. decodeOne turns the
-// MaxBytesError met while looking for EOF into "unexpected data after the
-// JSON value", and decodeImport then answers "invalid JSON body".
+// the limit, so SPEC.md says the 400 must say the body is too large, not
+// that it is invalid JSON.
 func TestQAImportOverLimitAfterValueSaysSo(t *testing.T) {
 	srv, url, admin := qaSizeSetup(t)
 	if _, err := srv.store.CreateProject("DEV", "Dev", ""); err != nil {
