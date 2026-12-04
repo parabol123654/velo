@@ -75,6 +75,18 @@ func Open(dbPath string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate sqlite: %w", err)
 	}
+	// migrate writes nothing to an up-to-date database, and SQLite opens one
+	// it cannot write (files owned by another user, say) read-only without an
+	// error, so check with a write that changes nothing.
+	var v int
+	err = sqlDB.QueryRow(`PRAGMA user_version`).Scan(&v)
+	if err == nil {
+		_, err = sqlDB.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, v))
+	}
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("open sqlite: %s is not writable: %w", dbPath, err)
+	}
 	return s, nil
 }
 
