@@ -373,339 +373,372 @@ func priorityName(p int) string {
 
 func runIssue(args []string) error {
 	if len(args) == 0 || args[0] == "list" {
-		fs := flag.NewFlagSet("issue list", flag.ContinueOnError)
-		project := fs.String("project", "", "Filter by project key (e.g. DEV)")
-		state := fs.String("state", "", "Filter by state name")
-		category := fs.String("category", "", "Filter by category")
-		q := fs.String("q", "", "Query: filters such as assignee:me is:open label:bug priority:>=3, plus search text")
-		fs.StringVar(q, "query", "", "Same as --q")
-		assignee := fs.String("assignee", "", "Assignee email, \"me\" or \"none\"")
-		cycle := fs.String("cycle", "", "Cycle name or \"none\"")
-		label := fs.String("label", "", "Label name")
-		parent := fs.String("parent", "", "Parent identifier (sub-issues) or \"root\"")
-		unblocked := fs.Bool("unblocked", false, "Only issues not blocked by unfinished issues")
-		prio := fs.Int("priority", -1, "Priority 0..4")
-		limit := fs.Int("limit", 50, "Max results")
-		asJSON := fs.Bool("json", false, "Output raw JSON")
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		subArgs := args
-		if len(args) > 0 && args[0] == "list" {
-			subArgs = args[1:]
-		}
-		if err := fs.Parse(subArgs); err != nil {
-			return err
-		}
-		var prioFilter *int
-		if *prio != -1 { // -1 is "not given"; any other value goes to the server, which refuses one outside 0..4
-			prioFilter = prio
-		}
-		issues, err := newAPIClient(*u, *tok).ListIssues(client.IssueQuery{
-			Project: *project, State: *state, Category: *category, Query: *q,
-			Assignee: *assignee, Cycle: *cycle, Label: *label, Parent: *parent,
-			Priority: prioFilter, Limit: *limit, Unblocked: *unblocked,
-		})
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			b, _ := json.MarshalIndent(issues, "", "  ")
-			fmt.Println(string(b))
-			return nil
-		}
-		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tSTATE\tPRIORITY\tASSIGNEE\tTITLE")
-		for _, it := range issues {
-			assignee := it.AssigneeName
-			if assignee == "" {
-				assignee = "-"
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Identifier, it.StateName, priorityName(it.Priority), assignee, it.Title)
-		}
-		return tw.Flush()
+		return issueList(args)
 	}
-
 	switch args[0] {
 	case "show", "get":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: velo issue show <KEY-N>")
-		}
-		ref := args[1]
-		fs := flag.NewFlagSet("issue show", flag.ContinueOnError)
-		asJSON := fs.Bool("json", false, "Output raw JSON")
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		d, err := newAPIClient(*u, *tok).GetIssueDetail(ref)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			b, _ := json.MarshalIndent(d, "", "  ")
-			fmt.Println(string(b))
-			return nil
-		}
-		it := d.Issue
-		fmt.Printf("%s — %s\n", it.Identifier, it.Title)
-		fmt.Printf("State: %s | Priority: %s | Assignee: %s\n", it.StateName, priorityName(it.Priority), valueOrDash(it.AssigneeName))
-		if it.Description != "" {
-			fmt.Printf("\n%s\n", it.Description)
-		}
-		if it.BlockedByCount > 0 {
-			fmt.Printf("Blocked by %d unfinished issue(s)\n", it.BlockedByCount)
-		}
-		if len(it.Links) > 0 {
-			fmt.Println("\nLinks:")
-			for _, l := range it.Links {
-				fmt.Printf("  %s %s [%s] %s\n", strings.ReplaceAll(l.Kind, "_", " "), l.Issue.Identifier, l.Issue.StateName, l.Issue.Title)
-			}
-		}
-		if len(it.SubIssues) > 0 {
-			fmt.Println("\nSub-issues:")
-			for _, sub := range it.SubIssues {
-				fmt.Printf("  - [%s] %s: %s\n", sub.StateName, sub.Identifier, sub.Title)
-			}
-		}
-		if len(d.Comments) > 0 {
-			fmt.Println("\nComments:")
-			for _, cm := range d.Comments {
-				fmt.Printf("  @%s%s (%s): %s\n", cm.AuthorName, viaSuffix(cm.Via), cm.CreatedAt.Format("2006-01-02 15:04"), cm.Body)
-			}
-		}
-		if len(d.Activities) > 0 {
-			fmt.Println("\nActivity:")
-			for _, a := range d.Activities {
-				line := a.Action
-				switch {
-				case a.Field == "checklist":
-					line = a.NewValue
-				case a.Field == "link" && a.NewValue != "":
-					line = "linked: " + strings.ReplaceAll(a.NewValue, "_", " ")
-				case a.Field == "link" && strings.Contains(a.OldValue, " "):
-					line = "unlinked: " + strings.ReplaceAll(a.OldValue, "_", " ")
-				case a.Field == "link":
-					line = "removed the link to " + a.OldValue
-				case a.Field == "description":
-					line = "edited the description"
-				case a.Field != "":
-					line = fmt.Sprintf("%s: %s → %s", a.Field, valueOrDash(a.OldValue), valueOrDash(a.NewValue))
-				}
-				fmt.Printf("  %s @%s%s %s\n", a.CreatedAt.Format("2006-01-02 15:04"), a.ActorName, viaSuffix(a.Via), line)
-			}
-		}
-		return nil
-
+		return issueShow(args)
 	case "create":
-		fs := flag.NewFlagSet("issue create", flag.ContinueOnError)
-		project := fs.String("project", "", "Project key (required)")
-		title := fs.String("title", "", "Issue title (required)")
-		desc := fs.String("desc", "", "Markdown description")
-		state := fs.String("state", "", "Initial workflow state")
-		prio := fs.Int("priority", 0, "Priority 0..4")
-		parent := fs.String("parent", "", "Parent issue identifier")
-		label := fs.String("label", "", "Comma-separated labels")
-		assignee := fs.String("assignee", "", "Assignee email or \"me\"")
-		cycle := fs.String("cycle", "", "Cycle name")
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		labels := splitList(*label)
-		iss, err := newAPIClient(*u, *tok).CreateIssue(db.CreateIssueInput{
-			ProjectRef:  *project,
-			ParentRef:   *parent,
-			Title:       *title,
-			Description: *desc,
-			StateID:     *state,
-			Priority:    *prio,
-			AssigneeID:  *assignee,
-			CycleID:     *cycle,
-			LabelIDs:    labels,
-		})
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Created %s: %s [%s]\n", iss.Identifier, iss.Title, iss.StateName)
-		return nil
-
+		return issueCreate(args)
 	case "update":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: velo issue update <KEY-N> [--state ...] [--priority ...] [--title ...] [--desc ...] [--assignee ...] [--cycle ...] [--parent ...] [--label ...]")
-		}
-		ref := args[1]
-		fs := flag.NewFlagSet("issue update", flag.ContinueOnError)
-		state := fs.String("state", "", "New state name")
-		title := fs.String("title", "", "New title")
-		desc := fs.String("desc", "", "New description")
-		prio := fs.Int("priority", 0, "New priority 0..4")
-		assignee := fs.String("assignee", "", "Assignee email or \"me\"; empty to unassign")
-		cycle := fs.String("cycle", "", "Cycle name; empty to clear")
-		parent := fs.String("parent", "", "Parent identifier; empty to make top-level")
-		label := fs.String("label", "", "Comma-separated labels (replaces current); empty to clear")
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		// Only flags given on the command line change the issue, so --assignee "" can clear a field.
-		var patch db.UpdateIssueInput
-		fs.Visit(func(f *flag.Flag) {
-			switch f.Name {
-			case "state":
-				patch.StateID = state
-			case "title":
-				patch.Title = title
-			case "desc":
-				patch.Description = desc
-			case "priority":
-				patch.Priority = prio
-			case "assignee":
-				patch.AssigneeID = assignee
-			case "cycle":
-				patch.CycleID = cycle
-			case "parent":
-				patch.ParentID = parent
-			case "label":
-				labels := splitList(*label)
-				patch.LabelIDs = &labels
-			}
-		})
-		iss, err := newAPIClient(*u, *tok).UpdateIssue(ref, patch)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Updated %s -> State: %s | Priority: %s | Assignee: %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), valueOrDash(iss.AssigneeName))
-		return nil
-
+		return issueUpdate(args)
 	case "next":
-		fs := flag.NewFlagSet("issue next", flag.ContinueOnError)
-		project := fs.String("project", "", "Project key")
-		label := fs.String("label", "", "Label name, e.g. agent")
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		iss, err := newAPIClient(*u, *tok).NextIssue(*project, *label)
-		if err != nil {
-			return err
-		}
-		if iss == nil {
-			fmt.Println("No issue is waiting.")
-			return nil
-		}
-		fmt.Printf("%s [%s, %s] %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), iss.Title)
-		return nil
-
+		return issueNext(args)
 	case "claim":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: velo issue claim <KEY-N>")
-		}
-		fs := flag.NewFlagSet("issue claim", flag.ContinueOnError)
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		iss, err := newAPIClient(*u, *tok).ClaimIssue(args[1])
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Claimed %s -> %s, assigned to %s\n", iss.Identifier, iss.StateName, iss.AssigneeName)
-		return nil
-
+		return issueClaim(args)
 	case "check":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: velo issue check <KEY-N> [ITEM TEXT] [--index N] [--uncheck]")
-		}
-		fs := flag.NewFlagSet("issue check", flag.ContinueOnError)
-		index := fs.Int("index", 0, "1-based item position instead of text")
-		uncheck := fs.Bool("uncheck", false, "Untick instead of tick")
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		item, err := parseWithName(fs, args[2:])
-		if err != nil {
-			return err
-		}
-		iss, err := newAPIClient(*u, *tok).CheckItem(args[1], item, *index, "", !*uncheck)
-		if err != nil {
-			return err
-		}
-		fmt.Println(iss.Description)
-		return nil
-
+		return issueCheck(args)
 	case "link":
-		if len(args) < 4 {
-			return fmt.Errorf("usage: velo issue link <KEY-N> <blocks|blocked_by|relates|duplicates|duplicated_by> <KEY-M>")
-		}
-		fs := flag.NewFlagSet("issue link", flag.ContinueOnError)
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[4:]); err != nil {
-			return err
-		}
-		if _, err := newAPIClient(*u, *tok).LinkIssues(args[1], args[2], args[3]); err != nil {
-			return err
-		}
-		fmt.Printf("Linked: %s %s %s\n", args[1], args[2], args[3])
-		return nil
-
+		return issueLink(args)
 	case "unlink":
-		if len(args) < 3 {
-			return fmt.Errorf("usage: velo issue unlink <KEY-N> <KEY-M>")
-		}
-		fs := flag.NewFlagSet("issue unlink", flag.ContinueOnError)
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[3:]); err != nil {
-			return err
-		}
-		if _, err := newAPIClient(*u, *tok).UnlinkIssues(args[1], args[2]); err != nil {
-			return err
-		}
-		fmt.Printf("Unlinked %s and %s\n", args[1], args[2])
-		return nil
-
+		return issueUnlink(args)
 	case "delete":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: velo issue delete <KEY-N>")
-		}
-		fs := flag.NewFlagSet("issue delete", flag.ContinueOnError)
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		if err := newAPIClient(*u, *tok).DeleteIssue(args[1]); err != nil {
-			return err
-		}
-		fmt.Printf("Deleted %s\n", args[1])
-		return nil
-
+		return issueDelete(args)
 	case "comment":
-		if len(args) < 3 {
-			return fmt.Errorf("usage: velo issue comment <KEY-N> <BODY>")
-		}
-		ref := args[1]
-		body := args[2]
-		fs := flag.NewFlagSet("issue comment", flag.ContinueOnError)
-		u := fs.String("url", "", "Velo server URL")
-		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[3:]); err != nil {
-			return err
-		}
-		cm, err := newAPIClient(*u, *tok).AddComment(ref, body)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Added comment on %s by %s\n", ref, cm.AuthorName)
+		return issueComment(args)
+	}
+	return fmt.Errorf("unknown issue subcommand %q", args[0])
+}
+
+func issueList(args []string) error {
+	fs := flag.NewFlagSet("issue list", flag.ContinueOnError)
+	project := fs.String("project", "", "Filter by project key (e.g. DEV)")
+	state := fs.String("state", "", "Filter by state name")
+	category := fs.String("category", "", "Filter by category")
+	q := fs.String("q", "", "Query: filters such as assignee:me is:open label:bug priority:>=3, plus search text")
+	fs.StringVar(q, "query", "", "Same as --q")
+	assignee := fs.String("assignee", "", "Assignee email, \"me\" or \"none\"")
+	cycle := fs.String("cycle", "", "Cycle name or \"none\"")
+	label := fs.String("label", "", "Label name")
+	parent := fs.String("parent", "", "Parent identifier (sub-issues) or \"root\"")
+	unblocked := fs.Bool("unblocked", false, "Only issues not blocked by unfinished issues")
+	prio := fs.Int("priority", -1, "Priority 0..4")
+	limit := fs.Int("limit", 50, "Max results")
+	asJSON := fs.Bool("json", false, "Output raw JSON")
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	subArgs := args
+	if len(args) > 0 && args[0] == "list" {
+		subArgs = args[1:]
+	}
+	if err := fs.Parse(subArgs); err != nil {
+		return err
+	}
+	var prioFilter *int
+	if *prio != -1 { // -1 is "not given"; any other value goes to the server, which refuses one outside 0..4
+		prioFilter = prio
+	}
+	issues, err := newAPIClient(*u, *tok).ListIssues(client.IssueQuery{
+		Project: *project, State: *state, Category: *category, Query: *q,
+		Assignee: *assignee, Cycle: *cycle, Label: *label, Parent: *parent,
+		Priority: prioFilter, Limit: *limit, Unblocked: *unblocked,
+	})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		b, _ := json.MarshalIndent(issues, "", "  ")
+		fmt.Println(string(b))
 		return nil
 	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tSTATE\tPRIORITY\tASSIGNEE\tTITLE")
+	for _, it := range issues {
+		assignee := it.AssigneeName
+		if assignee == "" {
+			assignee = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Identifier, it.StateName, priorityName(it.Priority), assignee, it.Title)
+	}
+	return tw.Flush()
+}
 
-	return fmt.Errorf("unknown issue subcommand %q", args[0])
+func issueShow(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: velo issue show <KEY-N>")
+	}
+	ref := args[1]
+	fs := flag.NewFlagSet("issue show", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Output raw JSON")
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[2:]); err != nil {
+		return err
+	}
+	d, err := newAPIClient(*u, *tok).GetIssueDetail(ref)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		b, _ := json.MarshalIndent(d, "", "  ")
+		fmt.Println(string(b))
+		return nil
+	}
+	it := d.Issue
+	fmt.Printf("%s — %s\n", it.Identifier, it.Title)
+	fmt.Printf("State: %s | Priority: %s | Assignee: %s\n", it.StateName, priorityName(it.Priority), valueOrDash(it.AssigneeName))
+	if it.Description != "" {
+		fmt.Printf("\n%s\n", it.Description)
+	}
+	if it.BlockedByCount > 0 {
+		fmt.Printf("Blocked by %d unfinished issue(s)\n", it.BlockedByCount)
+	}
+	if len(it.Links) > 0 {
+		fmt.Println("\nLinks:")
+		for _, l := range it.Links {
+			fmt.Printf("  %s %s [%s] %s\n", strings.ReplaceAll(l.Kind, "_", " "), l.Issue.Identifier, l.Issue.StateName, l.Issue.Title)
+		}
+	}
+	if len(it.SubIssues) > 0 {
+		fmt.Println("\nSub-issues:")
+		for _, sub := range it.SubIssues {
+			fmt.Printf("  - [%s] %s: %s\n", sub.StateName, sub.Identifier, sub.Title)
+		}
+	}
+	if len(d.Comments) > 0 {
+		fmt.Println("\nComments:")
+		for _, cm := range d.Comments {
+			fmt.Printf("  @%s%s (%s): %s\n", cm.AuthorName, viaSuffix(cm.Via), cm.CreatedAt.Format("2006-01-02 15:04"), cm.Body)
+		}
+	}
+	if len(d.Activities) > 0 {
+		fmt.Println("\nActivity:")
+		for _, a := range d.Activities {
+			line := a.Action
+			switch {
+			case a.Field == "checklist":
+				line = a.NewValue
+			case a.Field == "link" && a.NewValue != "":
+				line = "linked: " + strings.ReplaceAll(a.NewValue, "_", " ")
+			case a.Field == "link" && strings.Contains(a.OldValue, " "):
+				line = "unlinked: " + strings.ReplaceAll(a.OldValue, "_", " ")
+			case a.Field == "link":
+				line = "removed the link to " + a.OldValue
+			case a.Field == "description":
+				line = "edited the description"
+			case a.Field != "":
+				line = fmt.Sprintf("%s: %s → %s", a.Field, valueOrDash(a.OldValue), valueOrDash(a.NewValue))
+			}
+			fmt.Printf("  %s @%s%s %s\n", a.CreatedAt.Format("2006-01-02 15:04"), a.ActorName, viaSuffix(a.Via), line)
+		}
+	}
+	return nil
+}
+
+func issueCreate(args []string) error {
+	fs := flag.NewFlagSet("issue create", flag.ContinueOnError)
+	project := fs.String("project", "", "Project key (required)")
+	title := fs.String("title", "", "Issue title (required)")
+	desc := fs.String("desc", "", "Markdown description")
+	state := fs.String("state", "", "Initial workflow state")
+	prio := fs.Int("priority", 0, "Priority 0..4")
+	parent := fs.String("parent", "", "Parent issue identifier")
+	label := fs.String("label", "", "Comma-separated labels")
+	assignee := fs.String("assignee", "", "Assignee email or \"me\"")
+	cycle := fs.String("cycle", "", "Cycle name")
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	labels := splitList(*label)
+	iss, err := newAPIClient(*u, *tok).CreateIssue(db.CreateIssueInput{
+		ProjectRef:  *project,
+		ParentRef:   *parent,
+		Title:       *title,
+		Description: *desc,
+		StateID:     *state,
+		Priority:    *prio,
+		AssigneeID:  *assignee,
+		CycleID:     *cycle,
+		LabelIDs:    labels,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Created %s: %s [%s]\n", iss.Identifier, iss.Title, iss.StateName)
+	return nil
+}
+
+func issueUpdate(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: velo issue update <KEY-N> [--state ...] [--priority ...] [--title ...] [--desc ...] [--assignee ...] [--cycle ...] [--parent ...] [--label ...]")
+	}
+	ref := args[1]
+	fs := flag.NewFlagSet("issue update", flag.ContinueOnError)
+	state := fs.String("state", "", "New state name")
+	title := fs.String("title", "", "New title")
+	desc := fs.String("desc", "", "New description")
+	prio := fs.Int("priority", 0, "New priority 0..4")
+	assignee := fs.String("assignee", "", "Assignee email or \"me\"; empty to unassign")
+	cycle := fs.String("cycle", "", "Cycle name; empty to clear")
+	parent := fs.String("parent", "", "Parent identifier; empty to make top-level")
+	label := fs.String("label", "", "Comma-separated labels (replaces current); empty to clear")
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[2:]); err != nil {
+		return err
+	}
+	// Only flags given on the command line change the issue, so --assignee "" can clear a field.
+	var patch db.UpdateIssueInput
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "state":
+			patch.StateID = state
+		case "title":
+			patch.Title = title
+		case "desc":
+			patch.Description = desc
+		case "priority":
+			patch.Priority = prio
+		case "assignee":
+			patch.AssigneeID = assignee
+		case "cycle":
+			patch.CycleID = cycle
+		case "parent":
+			patch.ParentID = parent
+		case "label":
+			labels := splitList(*label)
+			patch.LabelIDs = &labels
+		}
+	})
+	iss, err := newAPIClient(*u, *tok).UpdateIssue(ref, patch)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Updated %s -> State: %s | Priority: %s | Assignee: %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), valueOrDash(iss.AssigneeName))
+	return nil
+}
+
+func issueNext(args []string) error {
+	fs := flag.NewFlagSet("issue next", flag.ContinueOnError)
+	project := fs.String("project", "", "Project key")
+	label := fs.String("label", "", "Label name, e.g. agent")
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	iss, err := newAPIClient(*u, *tok).NextIssue(*project, *label)
+	if err != nil {
+		return err
+	}
+	if iss == nil {
+		fmt.Println("No issue is waiting.")
+		return nil
+	}
+	fmt.Printf("%s [%s, %s] %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), iss.Title)
+	return nil
+}
+
+func issueClaim(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: velo issue claim <KEY-N>")
+	}
+	fs := flag.NewFlagSet("issue claim", flag.ContinueOnError)
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[2:]); err != nil {
+		return err
+	}
+	iss, err := newAPIClient(*u, *tok).ClaimIssue(args[1])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Claimed %s -> %s, assigned to %s\n", iss.Identifier, iss.StateName, iss.AssigneeName)
+	return nil
+}
+
+func issueCheck(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: velo issue check <KEY-N> [ITEM TEXT] [--index N] [--uncheck]")
+	}
+	fs := flag.NewFlagSet("issue check", flag.ContinueOnError)
+	index := fs.Int("index", 0, "1-based item position instead of text")
+	uncheck := fs.Bool("uncheck", false, "Untick instead of tick")
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	item, err := parseWithName(fs, args[2:])
+	if err != nil {
+		return err
+	}
+	iss, err := newAPIClient(*u, *tok).CheckItem(args[1], item, *index, "", !*uncheck)
+	if err != nil {
+		return err
+	}
+	fmt.Println(iss.Description)
+	return nil
+}
+
+func issueLink(args []string) error {
+	if len(args) < 4 {
+		return fmt.Errorf("usage: velo issue link <KEY-N> <blocks|blocked_by|relates|duplicates|duplicated_by> <KEY-M>")
+	}
+	fs := flag.NewFlagSet("issue link", flag.ContinueOnError)
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[4:]); err != nil {
+		return err
+	}
+	if _, err := newAPIClient(*u, *tok).LinkIssues(args[1], args[2], args[3]); err != nil {
+		return err
+	}
+	fmt.Printf("Linked: %s %s %s\n", args[1], args[2], args[3])
+	return nil
+}
+
+func issueUnlink(args []string) error {
+	if len(args) < 3 {
+		return fmt.Errorf("usage: velo issue unlink <KEY-N> <KEY-M>")
+	}
+	fs := flag.NewFlagSet("issue unlink", flag.ContinueOnError)
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[3:]); err != nil {
+		return err
+	}
+	if _, err := newAPIClient(*u, *tok).UnlinkIssues(args[1], args[2]); err != nil {
+		return err
+	}
+	fmt.Printf("Unlinked %s and %s\n", args[1], args[2])
+	return nil
+}
+
+func issueDelete(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("usage: velo issue delete <KEY-N>")
+	}
+	fs := flag.NewFlagSet("issue delete", flag.ContinueOnError)
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[2:]); err != nil {
+		return err
+	}
+	if err := newAPIClient(*u, *tok).DeleteIssue(args[1]); err != nil {
+		return err
+	}
+	fmt.Printf("Deleted %s\n", args[1])
+	return nil
+}
+
+func issueComment(args []string) error {
+	if len(args) < 3 {
+		return fmt.Errorf("usage: velo issue comment <KEY-N> <BODY>")
+	}
+	ref := args[1]
+	body := args[2]
+	fs := flag.NewFlagSet("issue comment", flag.ContinueOnError)
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	if err := fs.Parse(args[3:]); err != nil {
+		return err
+	}
+	cm, err := newAPIClient(*u, *tok).AddComment(ref, body)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Added comment on %s by %s\n", ref, cm.AuthorName)
+	return nil
 }
 
 func runSearch(args []string) error {
