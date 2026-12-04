@@ -64,7 +64,7 @@ describe('Settings webhooks', () => {
     await userEvent.click(screen.getByText('Webhooks'));
     expect(await screen.findByText('https://chat.example.com/hook')).toBeTruthy();
     expect(screen.getByText(/HTTP 500/)).toBeTruthy();
-    expect(screen.getByText('All projects')).toBeTruthy();
+    expect(screen.getAllByText('All projects')).toHaveLength(2); // the row's badge and the new-webhook select
   });
 
   it('adds a webhook and shows its secret once', async () => {

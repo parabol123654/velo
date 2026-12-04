@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-
 // #8: outgoing webhooks are stored with a server-made secret that only
 // CreateWebhook and WebhookTargets return.
 func TestWebhooks(t *testing.T) {
