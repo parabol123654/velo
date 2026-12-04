@@ -22,6 +22,8 @@ const issue = (n: number, title: string, extra: Partial<Issue> = {}): Issue => (
 
 let issues: Issue[];
 let calls: { method: string; url: string; body?: unknown }[];
+// When set, PATCH replies wait for it.
+let patchGate: Promise<void> | null;
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -41,6 +43,7 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   if (path === '/api/issues' && method === 'POST') return json(201, issue(9, (body as { title: string }).title, body as Partial<Issue>));
   const m = path.match(/^\/api\/issues\/(DEV-\d+)$/);
   if (m && method === 'PATCH') {
+    if (patchGate) await patchGate;
     const cur = issues.find((i) => i.identifier === m[1])!;
     const next = { ...cur, ...(body as object) } as Issue;
     if (next.due_date === '') delete next.due_date;
@@ -48,7 +51,10 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   }
   if (m && url.searchParams.get('detail')) {
     const cur = issues.find((i) => i.identifier === m[1])!;
-    return json(200, { issue: cur, comments: [], activities: [] });
+    const activities = [
+      { id: `a${cur.id}`, issue_id: cur.id, actor_id: 'u1', actor_name: 'Me', action: 'updated', field: 'title', old_value: '', new_value: `${cur.title} activity`, created_at: '' },
+    ];
+    return json(200, { issue: cur, comments: [], activities });
   }
   return json(404, { error: `fake API: no ${method} ${path}` });
 }
@@ -68,6 +74,7 @@ beforeEach(() => {
     issue(4, 'Undated'),
   ];
   calls = [];
+  patchGate = null;
   vi.stubGlobal('fetch', vi.fn(fakeFetch));
   vi.stubGlobal('EventSource', FakeEventSource);
 });
@@ -154,6 +161,30 @@ describe('setting a due date', () => {
     expect(patchBodies()).toEqual([]);
     fireEvent.blur(input);
     await waitFor(() => expect(patchBodies()).toEqual([{ due_date: '2026-12-31' }]));
+  });
+
+  // Clicking card B blurs A's date input, so A's save is still in flight
+  // when B opens: its late reply must not pull A back into the drawer.
+  it("a late reply to A's save does not replace B in the drawer", async () => {
+    await renderBoard();
+    await userEvent.click(screen.getByText('Undated'));
+    const input = (await screen.findByLabelText('Due date')) as HTMLInputElement;
+    let release!: () => void;
+    patchGate = new Promise((r) => (release = r));
+    fireEvent.change(input, { target: { value: '2026-12-31' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patchBodies()).toEqual([{ due_date: '2026-12-31' }]));
+    await userEvent.click(within(card('Later')).getByText('Later'));
+    await waitFor(() => expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('2999-12-31'));
+    release();
+    patchGate = null;
+    await new Promise((r) => setTimeout(r, 50));
+    expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('2999-12-31');
+    expect(screen.queryByText(/Later activity/)).toBeTruthy();
+    expect(screen.queryByText(/Undated activity/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2999-01-01' } });
+    fireEvent.blur(screen.getByLabelText('Due date'));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.url)).toEqual(['/api/issues/DEV-4', '/api/issues/DEV-2']));
   });
 
   it('Enter saves the date', async () => {
