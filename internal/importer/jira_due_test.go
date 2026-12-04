@@ -18,3 +18,17 @@ func TestJiraDueDate(t *testing.T) {
 		t.Fatalf("due dates = %q, %q", b.Issues[0].DueDate, b.Issues[1].DueDate)
 	}
 }
+
+// Jira can write a due date without a time.
+func TestJiraDueDateWithoutTime(t *testing.T) {
+	csv := "Summary,Issue key,Due Date\n" +
+		"Two digits,WEB-1,05/Feb/27\n" +
+		"One digit,WEB-2,5/Feb/27\n"
+	b, warnings, err := (&JiraCSV{}).Batch(strings.NewReader(csv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Issues[0].DueDate != "2027-02-05" || b.Issues[1].DueDate != "2027-02-05" {
+		t.Fatalf("due dates = %q, %q (warnings %q)", b.Issues[0].DueDate, b.Issues[1].DueDate, warnings)
+	}
+}
