@@ -106,6 +106,8 @@ var timeLayouts = []string{
 	"02/Jan/06 15:04",
 	"02/Jan/2006 3:04 PM",
 	"02/Jan/2006 15:04",
+	"02/Jan/06", // Jira's Due Date, which has no time
+	"2/Jan/06",
 	"Mon Jan 02 2006 15:04:05 GMT-0700", // JavaScript's Date.toString, without the zone name
 	"2006-01-02",
 }
