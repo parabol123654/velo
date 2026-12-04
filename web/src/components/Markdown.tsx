@@ -12,7 +12,9 @@ function renderInline(text: string): React.ReactNode[] {
       const sep = part.indexOf('](');
       const alt = part.slice(2, sep);
       const url = part.slice(sep + 2, -1);
-      if (url.startsWith('/') || url.startsWith('http://') || url.startsWith('https://')) {
+      // Only Velo's own paths display: a remote image would tell its host
+      // who viewed it (the CSP blocks it too). `//host` and `/\host` are remote.
+      if (/^\/[^/\\]/.test(url)) {
         return (
           <a key={idx} href={url} target="_blank" rel="noreferrer" className="block my-2">
             <img
@@ -20,6 +22,19 @@ function renderInline(text: string): React.ReactNode[] {
               alt={alt}
               className="max-h-72 rounded-lg border border-zinc-200 dark:border-zinc-800 object-contain bg-zinc-950/30"
             />
+          </a>
+        );
+      }
+      if (url.startsWith('/') || url.startsWith('http://') || url.startsWith('https://')) {
+        return (
+          <a
+            key={idx}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-indigo-500 dark:text-indigo-400 underline underline-offset-2 hover:opacity-80"
+          >
+            {alt || url}
           </a>
         );
       }
