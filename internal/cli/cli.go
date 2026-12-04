@@ -142,11 +142,7 @@ func runServe(args []string) error {
 	srv.GitHubWebhookSecret = *ghSecret
 	srv.TrustProxy = *trustProxy
 
-	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	httpSrv := newHTTPServer(*addr, srv)
 
 	displayURL := *addr
 	if strings.HasPrefix(displayURL, ":") {
@@ -182,6 +178,18 @@ func runServe(args []string) error {
 		defer cancel()
 		return httpSrv.Shutdown(ctx)
 	}
+}
+
+// newHTTPServer wraps srv for velo serve. Shutdown ends the event streams,
+// which never finish on their own.
+func newHTTPServer(addr string, srv *server.Server) *http.Server {
+	h := &http.Server{
+		Addr:              addr,
+		Handler:           srv,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	h.RegisterOnShutdown(srv.Hub().Close)
+	return h
 }
 
 func runLogin(args []string) error {
