@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/parabol123654/velo/internal/db"
@@ -20,9 +21,10 @@ import (
 
 // Outgoing webhooks (#8). Every issue.* and comment.* event the SSE hub
 // broadcasts is POSTed, off the request path, to each enabled webhook whose
-// project matches (none: every project). One worker sends from a bounded
-// in-memory queue; a failure is retried after each of retryDelays. Nothing
-// survives a restart.
+// project matches (none: every project). Each webhook has its own worker and
+// bounded in-memory queue, so a slow URL holds up only its own deliveries; a
+// failed attempt is retried after each of retryDelays. Nothing survives a
+// restart.
 type webhooks struct {
 	store       *db.Store
 	timeout     time.Duration   // per attempt
@@ -31,12 +33,20 @@ type webhooks struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	once   sync.Once
-	queue  chan *delivery
 
 	mu      sync.Mutex
 	targets []db.WebhookTarget
+	queues  map[string]*hookQueue // by webhook id; started on its first delivery
 	closed  bool
+}
+
+// hookQueue is one webhook's queue and worker. Its context ends when the
+// webhook is deleted or disabled, or when all webhooks close.
+type hookQueue struct {
+	ch      chan *delivery
+	ctx     context.Context
+	cancel  context.CancelFunc
+	dropped atomic.Bool // a drop is recorded; cleared by the next recorded attempt
 }
 
 type delivery struct {
@@ -55,13 +65,15 @@ func newWebhooks(store *db.Store) *webhooks {
 		queueSize:   256,
 		ctx:         ctx,
 		cancel:      cancel,
+		queues:      map[string]*hookQueue{},
 	}
 	w.reload()
 	return w
 }
 
 // reload reads the enabled webhooks again, after one was added, changed or
-// removed. A failure keeps the previous list.
+// removed, and stops the workers of those no longer enabled. A failure keeps
+// the previous list.
 func (w *webhooks) reload() {
 	t, err := w.store.WebhookTargets()
 	if err != nil {
@@ -69,14 +81,24 @@ func (w *webhooks) reload() {
 		return
 	}
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.targets = t
-	w.mu.Unlock()
+	for id, q := range w.queues {
+		if w.targetLocked(id) == nil {
+			q.cancel()
+			delete(w.queues, id)
+		}
+	}
 }
 
 // target returns the current settings of an enabled webhook, or nil.
 func (w *webhooks) target(id string) *db.WebhookTarget {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.targetLocked(id)
+}
+
+func (w *webhooks) targetLocked(id string) *db.WebhookTarget {
 	for i := range w.targets {
 		if w.targets[i].ID == id {
 			t := w.targets[i]
@@ -123,47 +145,53 @@ func webhookBody(eventType string, payload any) ([]byte, error) {
 	}{eventType, payload, time.Now().UTC()})
 }
 
+// enqueue queues d on its webhook's worker, starting it if needed. A full
+// queue drops d; the first drop since the last recorded attempt is recorded,
+// off the caller's goroutine.
 func (w *webhooks) enqueue(d *delivery) {
-	w.once.Do(w.start)
 	w.mu.Lock()
-	closed, queued := w.closed, false
-	if !closed {
-		select {
-		case w.queue <- d:
-			queued = true
-		default:
-		}
-	}
-	w.mu.Unlock()
-	if !closed && !queued {
-		w.record(d.webhookID, 0, fmt.Errorf("delivery queue full: %s event dropped", d.event))
-	}
-}
-
-func (w *webhooks) start() {
-	w.queue = make(chan *delivery, w.queueSize)
-	go func() {
-		for {
-			select {
-			case <-w.ctx.Done():
-				return
-			case d := <-w.queue:
-				w.deliver(d)
-			}
-		}
-	}()
-}
-
-func (w *webhooks) deliver(d *delivery) {
-	t := w.target(d.webhookID)
-	if t == nil { // deleted or disabled meanwhile
+	defer w.mu.Unlock()
+	if w.closed || w.targetLocked(d.webhookID) == nil {
 		return
 	}
-	status, err := w.send(w.ctx, t, d.event, d.body)
-	if w.ctx.Err() != nil {
-		return // closing: nothing to record
+	q := w.queues[d.webhookID]
+	if q == nil {
+		q = &hookQueue{ch: make(chan *delivery, w.queueSize)}
+		q.ctx, q.cancel = context.WithCancel(w.ctx)
+		w.queues[d.webhookID] = q
+		go w.work(q)
+	}
+	select {
+	case q.ch <- d:
+	default:
+		if q.dropped.CompareAndSwap(false, true) {
+			go w.record(d.webhookID, 0, fmt.Errorf("delivery queue full: %s event dropped", d.event))
+		}
+	}
+}
+
+func (w *webhooks) work(q *hookQueue) {
+	for {
+		select {
+		case <-q.ctx.Done():
+			return
+		case d := <-q.ch:
+			w.deliver(q, d)
+		}
+	}
+}
+
+func (w *webhooks) deliver(q *hookQueue, d *delivery) {
+	t := w.target(d.webhookID) // the current URL and secret, also for a retry
+	if t == nil {              // deleted or disabled meanwhile
+		return
+	}
+	status, err := w.send(q.ctx, t, d.event, d.body)
+	if q.ctx.Err() != nil {
+		return // closing, deleted or disabled: nothing to record
 	}
 	w.record(d.webhookID, status, err)
+	q.dropped.Store(false)
 	if err == nil || d.retries >= len(w.retryDelays) {
 		return
 	}
@@ -214,8 +242,8 @@ func (w *webhooks) record(id string, status int, err error) {
 	}
 }
 
-// Close drops queued and retrying deliveries and cancels the one in
-// progress, so shutdown does not wait on a slow URL.
+// Close stops every worker: it drops queued and retrying deliveries and
+// cancels the ones in progress, so shutdown does not wait on a slow URL.
 func (w *webhooks) Close() {
 	w.mu.Lock()
 	w.closed = true
