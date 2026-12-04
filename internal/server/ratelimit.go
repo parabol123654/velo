@@ -116,7 +116,9 @@ func (l *loginLimiter) pruneLocked(now time.Time) {
 // per email: failures from other clients must not lock an account's owner
 // out. The IP is the TCP peer, or with TrustProxy the last X-Forwarded-For
 // address: the one the proxy itself appended. Earlier addresses come from the
-// client and could be forged to escape the limit.
+// client and could be forged to escape the limit. An IPv6 client is counted
+// by its /64, which one host usually owns whole, so new addresses in it do
+// not reset the count; an IPv4 client (an IPv4-mapped one included) by address.
 func (s *Server) loginKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -130,7 +132,14 @@ func (s *Server) loginKey(r *http.Request) string {
 			}
 		}
 	}
-	return "ip:" + host
+	ip := net.ParseIP(host)
+	switch {
+	case ip == nil: // not an address (a test's RemoteAddr): as it is
+		return "ip:" + host
+	case ip.To4() != nil:
+		return "ip:" + ip.To4().String()
+	}
+	return "ip:" + ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 // parseForwardedIP reads one X-Forwarded-For entry: a bare IP, or one with a
