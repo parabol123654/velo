@@ -180,7 +180,7 @@ func TestQAMCPUpdateCycleStdio(t *testing.T) {
 	serve := func(tok string, reqs ...string) []resp {
 		t.Helper()
 		var out bytes.Buffer
-		if err := ServeStdio(strings.NewReader(strings.Join(reqs, "\n")+"\n"), &out, client.New(ts.URL, tok)); err != nil {
+		if err := ServeStdio(strings.NewReader(strings.Join(reqs, "\n")+"\n"), &out, client.New(ts.URL, tok), true); err != nil {
 			t.Fatal(err)
 		}
 		var rs []resp

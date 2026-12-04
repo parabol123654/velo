@@ -55,7 +55,7 @@ func TestMCPStdioAgentWorkflow(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api, true); err != nil {
 		t.Fatalf("ServeStdio failed: %v", err)
 	}
 
@@ -259,7 +259,7 @@ func TestMCPResourcesAndPrompts(t *testing.T) {
 		`{"jsonrpc":"2.0","id":11,"method":"prompts/get","params":{"name":"work_on_issue","arguments":{}}}`,
 	}
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

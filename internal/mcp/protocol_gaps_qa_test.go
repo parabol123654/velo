@@ -20,7 +20,7 @@ import (
 func serveRaw(t *testing.T, api *client.Client, input string) ([]rawResp, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := ServeStdio(strings.NewReader(input), &out, api)
+	err := ServeStdio(strings.NewReader(input), &out, api, true)
 	var rs []rawResp
 	for _, l := range strings.Split(out.String(), "\n") {
 		if l == "" {
@@ -312,7 +312,7 @@ func TestQACheckItemExpectStdio(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 			"params": map[string]any{"name": "check_item", "arguments": args}})
 		var out bytes.Buffer
-		if err := ServeStdio(strings.NewReader(string(b)+"\n"), &out, api); err != nil {
+		if err := ServeStdio(strings.NewReader(string(b)+"\n"), &out, api, true); err != nil {
 			t.Fatal(err)
 		}
 		var resp struct {
