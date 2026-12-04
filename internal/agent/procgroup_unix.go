@@ -14,3 +14,12 @@ func killGroupOnCancel(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 }
+
+// killGroup kills what is left of the command's process group after the
+// command itself has exited: children that kept our output pipe open keep
+// the group alive, so its ID cannot belong to anyone else yet.
+func killGroup(c *exec.Cmd) {
+	if c.Process != nil {
+		syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+	}
+}

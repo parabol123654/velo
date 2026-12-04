@@ -154,8 +154,10 @@ func runCommand(ctx context.Context, cfg Config, ref, prompt string, log io.Writ
 	switch {
 	case ctx.Err() != nil:
 		res.stopped = true
+		killGroup(c) // the command may have exited while a child held the output open
 	case runCtx.Err() == context.DeadlineExceeded:
 		res.timedOut = true
+		killGroup(c)
 	case err != nil:
 		if exit, ok := err.(*exec.ExitError); ok {
 			res.exitCode = exit.ExitCode()
