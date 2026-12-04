@@ -17,6 +17,8 @@ export function NewIssueModal({
   setIssAssignee,
   issCycle,
   setIssCycle,
+  issDue,
+  setIssDue,
   handleCreateIssue,
   setNewIssueOpen,
 }: {
@@ -33,6 +35,8 @@ export function NewIssueModal({
   setIssAssignee: (v: string) => void;
   issCycle: string;
   setIssCycle: (v: string) => void;
+  issDue: string;
+  setIssDue: (v: string) => void;
   handleCreateIssue: (e: React.FormEvent) => Promise<void>;
   setNewIssueOpen: (open: boolean) => void;
 }) {
@@ -107,6 +111,14 @@ export function NewIssueModal({
                 </option>
               ))}
             </select>
+            <input
+              type="date"
+              aria-label="Due date"
+              title="Due date"
+              value={issDue}
+              onChange={(e) => setIssDue(e.target.value)}
+              className="text-xs px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            />
           </div>
 
           <div className="flex items-center gap-2">

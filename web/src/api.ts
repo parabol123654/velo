@@ -94,6 +94,7 @@ export interface Issue {
   creator_name: string;
   cycle_id?: string;
   cycle_name?: string;
+  due_date?: string; // YYYY-MM-DD
   position: number;
   labels: Label[];
   sub_issue_count: number;
@@ -330,6 +331,7 @@ export const api = {
     priority?: number;
     assignee_id?: string;
     cycle_id?: string;
+    due_date?: string;
     label_ids?: string[];
   }) =>
     req<Issue>('/api/issues', {
@@ -400,7 +402,8 @@ export function describeActivity(ac: Pick<Activity, 'action' | 'field' | 'old_va
     const old = ac.old_value ?? '';
     return old.includes(' ') ? `unlinked: ${old.replace('_', ' ')}` : `removed the link to ${old}`;
   }
-  return `changed ${ac.field} from "${ac.old_value || 'none'}" to "${ac.new_value || 'none'}"`;
+  const field = ac.field === 'due_date' ? 'due date' : ac.field;
+  return `changed ${field} from "${ac.old_value || 'none'}" to "${ac.new_value || 'none'}"`;
 }
 
 // tokenScopeLabel describes what an API token may do, e.g. "read · DEV, OPS".

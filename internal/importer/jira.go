@@ -52,6 +52,7 @@ func (j *JiraCSV) Batch(r io.Reader) (*db.ImportBatch, []string, error) {
 			Priority:    w.priority(t.get(row, "Priority"), unknownPriority),
 			Labels:      t.all(row, "Labels"),
 			CreatedAt:   w.date("Created", t.get(row, "Created")),
+			DueDate:     w.dueDate("Due Date", t.get(row, "Due Date")),
 		}
 		if it.Title == "" {
 			it.Title = key

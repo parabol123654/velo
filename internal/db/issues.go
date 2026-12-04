@@ -54,6 +54,9 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 	if in.Priority < 0 || in.Priority > 4 {
 		return nil, fmt.Errorf("%w: priority must be between 0 and 4", ErrValidation)
 	}
+	if err := checkDueDate(in.DueDate); err != nil {
+		return nil, err
+	}
 
 	proj, err := s.GetProject(in.ProjectRef)
 	if err != nil {
@@ -127,10 +130,10 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 	_, err = tx.Exec(`
 		INSERT INTO issues (
 			id, project_id, number, identifier, parent_id, title, description,
-			state_id, priority, assignee_id, creator_id, cycle_id, position, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			state_id, priority, assignee_id, creator_id, cycle_id, due_date, position, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		issueID, proj.ID, seq, ident, nullStr(parentID), title, in.Description,
-		stateID, in.Priority, nullStr(assigneeID), actorID, nullStr(cycleID), pos, now, now,
+		stateID, in.Priority, nullStr(assigneeID), actorID, nullStr(cycleID), nullStr(in.DueDate), pos, now, now,
 	)
 	if err != nil {
 		return nil, err
@@ -157,6 +160,21 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 	return s.GetIssue(issueID)
 }
 
+// today is the server's local date, which is:overdue compares due dates
+// with. Tests replace it.
+var today = func() string { return time.Now().Format(time.DateOnly) }
+
+// checkDueDate accepts "" (no due date) or a real date written YYYY-MM-DD.
+func checkDueDate(d string) error {
+	if d == "" {
+		return nil
+	}
+	if t, err := time.Parse(time.DateOnly, d); err != nil || t.Format(time.DateOnly) != d {
+		return fmt.Errorf("%w: due_date must be a date written YYYY-MM-DD, got %q", ErrValidation, d)
+	}
+	return nil
+}
+
 // openBlockersSQL counts unfinished issues that block issue i.
 const openBlockersSQL = `(SELECT COUNT(*) FROM issue_links bl
 	JOIN issues bi ON bi.id = bl.source_id
@@ -173,6 +191,7 @@ SELECT
 	COALESCE(i.assignee_id, ''), COALESCE(au.name, ''),
 	i.creator_id, cu.name,
 	COALESCE(i.cycle_id, ''), COALESCE(cy.name, ''),
+	COALESCE(i.due_date, ''),
 	i.position,
 	(SELECT COUNT(*) FROM issues sub WHERE sub.parent_id = i.id) AS sub_count,
 	(SELECT COUNT(*) FROM issues sub JOIN workflow_states sws ON sws.id = sub.state_id WHERE sub.parent_id = i.id AND sws.category = 'completed') AS sub_done_count,
@@ -199,6 +218,7 @@ func scanIssue(scanner interface{ Scan(dest ...any) error }) (Issue, error) {
 		&it.AssigneeID, &it.AssigneeName,
 		&it.CreatorID, &it.CreatorName,
 		&it.CycleID, &it.CycleName,
+		&it.DueDate,
 		&it.Position,
 		&it.SubIssueCount, &it.SubIssueDoneCount, &it.CommentCount, &it.BlockedByCount,
 		&it.CreatedAt, &it.UpdatedAt,
@@ -386,6 +406,19 @@ func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
 	}
 	if f.Unblocked {
 		clauses = append(clauses, openBlockersSQL+" = 0")
+	}
+	if f.Overdue {
+		clauses = append(clauses, "i.due_date < ? AND ws.category NOT IN ('completed', 'canceled')")
+		args = append(args, today())
+	}
+	switch f.Due {
+	case "":
+	case "any":
+		clauses = append(clauses, "i.due_date IS NOT NULL")
+	case "none":
+		clauses = append(clauses, "i.due_date IS NULL")
+	default:
+		return nil, fmt.Errorf("%w: due must be any or none", ErrValidation)
 	}
 	if l := strings.TrimSpace(f.LabelID); l != "" {
 		clauses = append(clauses, labelMatchSQL)
@@ -597,6 +630,17 @@ func (s *Store) applyIssuePatch(tx *sql.Tx, actorID string, cur *Issue, patch Up
 		}
 	}
 
+	dueDate := cur.DueDate
+	if patch.DueDate != nil {
+		if err := checkDueDate(*patch.DueDate); err != nil {
+			return err
+		}
+		if err := logActivity("due_date", cur.DueDate, *patch.DueDate); err != nil {
+			return err
+		}
+		dueDate = *patch.DueDate
+	}
+
 	parentID := cur.ParentID
 	if patch.ParentID != nil {
 		rawParent := strings.TrimSpace(*patch.ParentID)
@@ -641,9 +685,9 @@ func (s *Store) applyIssuePatch(tx *sql.Tx, actorID string, cur *Issue, patch Up
 	_, err = tx.Exec(`
 		UPDATE issues
 		SET title = ?, description = ?, state_id = ?, priority = ?, assignee_id = ?,
-		    cycle_id = ?, parent_id = ?, position = ?, updated_at = ?
+		    cycle_id = ?, due_date = ?, parent_id = ?, position = ?, updated_at = ?
 		WHERE id = ?
-	`, title, desc, stateID, prio, nullStr(assigneeID), nullStr(cycleID), nullStr(parentID), pos, now, cur.ID)
+	`, title, desc, stateID, prio, nullStr(assigneeID), nullStr(cycleID), nullStr(dueDate), nullStr(parentID), pos, now, cur.ID)
 	if err != nil {
 		return err
 	}
