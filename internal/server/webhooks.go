@@ -34,6 +34,8 @@ type webhooks struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	reloadMu sync.Mutex // one reload at a time, so an older read never replaces a newer one
+
 	mu      sync.Mutex
 	targets []db.WebhookTarget
 	queues  map[string]*hookQueue // by webhook id; started on its first delivery
@@ -75,6 +77,8 @@ func newWebhooks(store *db.Store) *webhooks {
 // removed, and stops the workers of those no longer enabled. A failure keeps
 // the previous list.
 func (w *webhooks) reload() {
+	w.reloadMu.Lock()
+	defer w.reloadMu.Unlock()
 	t, err := w.store.WebhookTargets()
 	if err != nil {
 		log.Printf("webhooks: %v", err)
