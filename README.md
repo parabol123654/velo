@@ -89,6 +89,8 @@ Give each agent its own API token (Settings), limited to the projects it works o
 }
 ```
 
+`delete_issue` is off by default, since deletion is permanent and an agent can be talked into it by text in an issue; add `"--allow-delete"` to `args` to turn it on.
+
 A typical loop: `next_issue` → `claim_issue` → work → `check_item` per acceptance criterion → `add_comment` → `update_issue` to In Review. The `work_on_issue` prompt walks an agent through it. Tools, resources and prompts: [SPEC.md](./SPEC.md#integrations).
 
 **Agent runner.** `velo agent` runs a coding agent on your machine for each issue labeled `agent`:

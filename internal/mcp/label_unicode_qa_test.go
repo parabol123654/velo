@@ -24,7 +24,7 @@ type qaLabelResp struct {
 func qaLabelServe(t *testing.T, api *client.Client, reqs ...string) []qaLabelResp {
 	t.Helper()
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(strings.Join(reqs, "\n")+"\n"), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(strings.Join(reqs, "\n")+"\n"), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	var rs []qaLabelResp

@@ -16,7 +16,7 @@ func TestQAMCPSearchVietnamese(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_issues","arguments":{"query":"velo-2"}}}`,
 	}
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
