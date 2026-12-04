@@ -59,10 +59,8 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("create db directory: %w", err)
 	}
 
-	dsn := fmt.Sprintf(
-		"file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-		filepath.ToSlash(dbPath),
-	)
+	dsn := fileURI(dbPath) +
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -78,11 +76,18 @@ func Open(dbPath string) (*Store, error) {
 	return s, nil
 }
 
+// fileURI turns a path into an SQLite file: URI. '%', '?' and '#' are URI
+// syntax there, so a path holding them is escaped; otherwise SQLite would
+// cut it short and drop the parameters that follow.
+func fileURI(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(filepath.ToSlash(path))
+}
+
 // Backup copies the database at dbPath to out (see BackupTo). It opens the
 // file read-only and never runs migrate, so a CLI newer than the running
 // server leaves the server's schema alone (SPEC.md, Invariant 3).
 func Backup(dbPath, out string) error {
-	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)", filepath.ToSlash(dbPath))
+	dsn := fileURI(dbPath) + "?mode=ro&_pragma=busy_timeout(5000)"
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("open sqlite: %w", err)
