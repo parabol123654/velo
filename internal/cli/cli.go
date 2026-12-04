@@ -340,6 +340,9 @@ func runProject(args []string) error {
 			return err
 		}
 		fmt.Printf("Imported project %s (%s)\n", p.Name, p.Key)
+		for _, u := range p.Unassigned {
+			fmt.Printf("Left unassigned (no enabled user has that email): %s\n", u)
+		}
 		return nil
 	}
 	return fmt.Errorf("unknown project subcommand %q", args[0])

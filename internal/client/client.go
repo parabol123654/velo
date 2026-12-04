@@ -324,12 +324,12 @@ func (c *Client) ExportProject(ref, format string) ([]byte, error) {
 
 // ImportProject creates a project from a JSON bundle made by ExportProject.
 // It waits as long as the export.
-func (c *Client) ImportProject(bundle []byte) (*db.Project, error) {
+func (c *Client) ImportProject(bundle []byte) (*db.ImportedProject, error) {
 	raw, err := c.long().doRaw("POST", "/api/projects/import", bytes.NewReader(bundle))
 	if err != nil {
 		return nil, err
 	}
-	var out db.Project
+	var out db.ImportedProject
 	return &out, json.Unmarshal(raw, &out)
 }
 

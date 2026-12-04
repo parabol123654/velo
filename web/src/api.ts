@@ -7,6 +7,19 @@ export interface User {
   created_at: string;
 }
 
+// ImportedProject is the answer to a JSON import: the new project, and the
+// issues left unassigned because no enabled user has their email.
+export interface ImportedProject extends Project {
+  unassigned?: string[];
+}
+
+// unassignedNotice is the message shown after an import that left issues
+// unassigned, or null when it left none.
+export function unassignedNotice(unassigned?: string[]): string | null {
+  if (!unassigned?.length) return null;
+  return `Imported. No enabled user has the assignee's email, so these issues are unassigned:\n${unassigned.join('\n')}`;
+}
+
 export interface Project {
   id: string;
   key: string;
@@ -364,7 +377,7 @@ export const api = {
     });
   },
   importProject: (bundle: unknown) =>
-    req<Project>('/api/projects/import', {
+    req<ImportedProject>('/api/projects/import', {
       method: 'POST',
       body: JSON.stringify(bundle),
     }),
