@@ -102,6 +102,7 @@ Usage:
   velo search <QUERY>                           Search: text plus assignee: state: label: priority: cycle:
                                                 project: parent: is:open|closed|blocked|unblocked has:/no:parent
   velo mcp [--url ...] [--token ...]            Start MCP server over stdio for AI coding agents
+                                                --allow-delete also offers delete_issue (permanent)
   velo backup [--data ./data] <FILE.db>         Copy the database safely, even while serving
   velo uploads prune [--data ./data] [--apply]  List (or with --apply, delete) uploads nothing uses
   velo agent --cmd '<command>' [--label agent]  Run a local coding agent on issues labeled for it
@@ -735,10 +736,11 @@ func runMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
+	allowDelete := fs.Bool("allow-delete", false, "Offer the delete_issue tool (permanent deletion)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return mcp.ServeStdio(os.Stdin, os.Stdout, newAPIClient(*u, *tok))
+	return mcp.ServeStdio(os.Stdin, os.Stdout, newAPIClient(*u, *tok), *allowDelete)
 }
 
 func valueOrDash(s string) string {
