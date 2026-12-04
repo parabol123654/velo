@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -130,22 +131,33 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 func decodeJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := decodeOne(dec, dst); err != nil {
+	body := io.LimitReader(r.Body, 4<<20)
+	if err := decodeOne(json.NewDecoder(body), body, dst); err != nil {
 		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
 	}
 	return nil
 }
 
-// decodeOne decodes one JSON value and refuses anything after it.
-func decodeOne(dec *json.Decoder, dst any) error {
+// decodeOne decodes one JSON value from dec, which reads body, and refuses
+// anything but whitespace after it. The rest is read byte by byte rather than
+// with dec.Token, which rescans trailing whitespace on every refill, and a read
+// error such as *http.MaxBytesError is returned as it is.
+func decodeOne(dec *json.Decoder, body io.Reader, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("unexpected data after the JSON value")
+	rest := bufio.NewReader(io.MultiReader(dec.Buffered(), body))
+	for {
+		c, err := rest.ReadByte()
+		switch {
+		case err == io.EOF:
+			return nil
+		case err != nil:
+			return err
+		case c != ' ' && c != '\t' && c != '\n' && c != '\r':
+			return errors.New("unexpected data after the JSON value")
+		}
 	}
-	return nil
 }
 
 // authenticateRequest returns the caller and, when an API token was used, the token.
@@ -584,9 +596,10 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	// Strict: a scope that does not parse, or a misspelled scope field,
 	// must not leave a token for every project with write access.
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	limited := io.LimitReader(r.Body, 4<<20)
+	dec := json.NewDecoder(limited)
 	dec.DisallowUnknownFields()
-	if err := decodeOne(dec, &body); err != nil {
+	if err := decodeOne(dec, limited, &body); err != nil {
 		writeErr(w, fmt.Errorf("%w: invalid token request: %v", db.ErrValidation, err))
 		return
 	}
@@ -911,7 +924,8 @@ const maxImportBody = 32 << 20
 // decodeImport reads an import body of up to maxImportBody, which ordinary
 // requests (decodeJSON, 4 MB) would cut short; tooBig says what to do instead.
 func decodeImport(w http.ResponseWriter, r *http.Request, dst any, tooBig string) error {
-	err := decodeOne(json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImportBody)), dst)
+	body := http.MaxBytesReader(w, r.Body, maxImportBody)
+	err := decodeOne(json.NewDecoder(body), body, dst)
 	var maxErr *http.MaxBytesError
 	switch {
 	case errors.As(err, &maxErr):
