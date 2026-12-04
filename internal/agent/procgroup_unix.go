@@ -16,8 +16,8 @@ func killGroupOnCancel(c *exec.Cmd) {
 }
 
 // killGroup kills what is left of the command's process group after the
-// command itself has exited: children that kept our output pipe open keep
-// the group alive, so its ID cannot belong to anyone else yet.
+// command itself has exited. While a child is alive the group exists, so its
+// ID cannot have been reused; if none is, the kill finds nothing (ESRCH).
 func killGroup(c *exec.Cmd) {
 	if c.Process != nil {
 		syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
