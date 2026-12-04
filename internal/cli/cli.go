@@ -1003,7 +1003,7 @@ func runAgent(args []string) error {
 		return fmt.Errorf("usage: velo agent --cmd '<command>' [--label agent] [--project KEY] [--once] [--dry-run]")
 	}
 	cfg := client.LoadConfig(*u, *tok)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // HUP: a closed terminal must stop the command's process group too
 	defer stop()
 	who := "any label"
 	if *label != "" {

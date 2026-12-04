@@ -28,12 +28,13 @@ func TestHelperProcess(t *testing.T) {
 		return
 	}
 	if mode == "tick" { // a child of the agent that keeps working: appends to a file
-		for {
+		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
 			f, _ := os.OpenFile(os.Getenv("VELO_AGENT_TICK_FILE"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 			f.WriteString("x")
 			f.Close()
 			time.Sleep(20 * time.Millisecond)
 		}
+		os.Exit(0)
 	}
 	stdin, _ := io.ReadAll(os.Stdin)
 	first := strings.SplitN(string(stdin), "\n", 2)[0]
