@@ -46,6 +46,11 @@ func TestDueDateHTTP(t *testing.T) {
 			t.Fatal("no issue.updated event after setting a due date")
 		}
 	}
+	// null, like an absent field, keeps the date.
+	c, b = call(t, "PATCH", base+"/api/issues/DEV-2", admin, `{"due_date":null,"title":"renamed"}`)
+	if c != http.StatusOK || !strings.Contains(b, `"due_date":"2027-01-15"`) {
+		t.Fatalf("patch with due_date null: %d %s", c, b)
+	}
 	if c, b := call(t, "PATCH", base+"/api/issues/DEV-2", admin, `{"due_date":"soon"}`); c != http.StatusBadRequest {
 		t.Fatalf("patch with bad date: %d %s", c, b)
 	}

@@ -123,20 +123,60 @@ describe('due dates on the board and in the list', () => {
 });
 
 describe('setting a due date', () => {
-  it('the drawer sets and clears it with a PATCH of due_date only', async () => {
+  const patchBodies = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
+
+  it('the drawer sets and clears it with one PATCH of due_date on blur', async () => {
     await renderBoard();
     await userEvent.click(screen.getByText('Undated'));
     const input = (await screen.findByLabelText('Due date')) as HTMLInputElement;
     expect(input.value).toBe('');
     fireEvent.change(input, { target: { value: '2026-12-31' } });
-    await waitFor(() =>
-      expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ due_date: '2026-12-31' }])
-    );
+    fireEvent.blur(input);
+    await waitFor(() => expect(patchBodies()).toEqual([{ due_date: '2026-12-31' }]));
     await waitFor(() => expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('2026-12-31'));
     fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '' } });
-    await waitFor(() =>
-      expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ due_date: '2026-12-31' }, { due_date: '' }])
-    );
+    fireEvent.blur(screen.getByLabelText('Due date'));
+    await waitFor(() => expect(patchBodies()).toEqual([{ due_date: '2026-12-31' }, { due_date: '' }]));
+  });
+
+  // Typing a year in a date input fires a change per digit (0002-, 0020-,
+  // 0202-, 2026-): none of them may reach the server, and the value typed so
+  // far must stay in the input.
+  it('typing sends nothing until blur, then one PATCH with the final value', async () => {
+    await renderBoard();
+    await userEvent.click(screen.getByText('Undated'));
+    const input = (await screen.findByLabelText('Due date')) as HTMLInputElement;
+    for (const v of ['0002-12-31', '0020-12-31', '0202-12-31', '2026-12-31']) {
+      fireEvent.change(input, { target: { value: v } });
+      expect(input.value).toBe(v);
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    expect(patchBodies()).toEqual([]);
+    fireEvent.blur(input);
+    await waitFor(() => expect(patchBodies()).toEqual([{ due_date: '2026-12-31' }]));
+  });
+
+  it('Enter saves the date', async () => {
+    await renderBoard();
+    await userEvent.click(screen.getByText('Undated'));
+    const input = (await screen.findByLabelText('Due date')) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '2027-02-01' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(patchBodies()).toEqual([{ due_date: '2027-02-01' }]));
+  });
+
+  it('no PATCH when the date did not change', async () => {
+    await renderBoard();
+    await userEvent.click(screen.getByText('Later'));
+    const input = (await screen.findByLabelText('Due date')) as HTMLInputElement;
+    expect(input.value).toBe('2999-12-31');
+    fireEvent.change(input, { target: { value: '2999-01-01' } });
+    fireEvent.change(input, { target: { value: '2999-12-31' } });
+    fireEvent.blur(input);
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(patchBodies()).toEqual([]);
   });
 
   it('the new issue form sends due_date, and leaves it out when empty', async () => {
