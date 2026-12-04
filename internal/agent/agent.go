@@ -138,6 +138,7 @@ func runCommand(ctx context.Context, cfg Config, ref, prompt string, log io.Writ
 	argv, viaStdin := buildArgv(cfg.Cmd, prompt, ref)
 	c := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	c.Dir = cfg.Dir
+	killGroupOnCancel(c)
 	c.Env = append(os.Environ(), "VELO_URL="+cfg.URL, "VELO_TOKEN="+cfg.Token, "VELO_ISSUE="+ref)
 	if viaStdin {
 		c.Stdin = strings.NewReader(prompt)
@@ -153,8 +154,10 @@ func runCommand(ctx context.Context, cfg Config, ref, prompt string, log io.Writ
 	switch {
 	case ctx.Err() != nil:
 		res.stopped = true
+		killGroup(c) // the command may have exited while a child held the output open
 	case runCtx.Err() == context.DeadlineExceeded:
 		res.timedOut = true
+		killGroup(c)
 	case err != nil:
 		if exit, ok := err.(*exec.ExitError); ok {
 			res.exitCode = exit.ExitCode()
