@@ -891,7 +891,7 @@ func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleImportProject(w http.ResponseWriter, r *http.Request) {
 	var bundle db.ExportBundle
-	if err := decodeJSON(r, &bundle); err != nil {
+	if err := decodeImport(w, r, &bundle, fmt.Sprintf("the project file is larger than %d MB", maxImportBody>>20)); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -904,28 +904,31 @@ func (s *Server) handleImportProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, res)
 }
 
-// maxImportBody caps one import batch (#16); velo import splits bigger imports.
+// maxImportBody caps one import batch (#16) or project file; velo import
+// splits bigger batches.
 const maxImportBody = 32 << 20
+
+// decodeImport reads an import body of up to maxImportBody, which ordinary
+// requests (decodeJSON, 4 MB) would cut short; tooBig says what to do instead.
+func decodeImport(w http.ResponseWriter, r *http.Request, dst any, tooBig string) error {
+	err := decodeOne(json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImportBody)), dst)
+	var maxErr *http.MaxBytesError
+	switch {
+	case errors.As(err, &maxErr):
+		return fmt.Errorf("%w: %s", db.ErrValidation, tooBig)
+	case err != nil:
+		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
+	}
+	return nil
+}
 
 // handleImportIssues imports a batch of issues from another tracker into the
 // project (db.ImportIssues). With ?dry_run=1 it reports and writes nothing.
 // A real import sends one project.updated, so open boards reload once.
 func (s *Server) handleImportIssues(w http.ResponseWriter, r *http.Request) {
 	var batch db.ImportBatch
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImportBody))
-	err := dec.Decode(&batch)
-	if err == nil {
-		if _, next := dec.Token(); next != io.EOF {
-			err = errors.New("data after the batch")
-		}
-	}
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			writeErr(w, fmt.Errorf("%w: the import batch is larger than %d MB; send fewer issues at a time", db.ErrValidation, maxImportBody>>20))
-			return
-		}
-		writeErr(w, fmt.Errorf("%w: invalid JSON body", db.ErrValidation))
+	if err := decodeImport(w, r, &batch, fmt.Sprintf("the import batch is larger than %d MB; send fewer issues at a time", maxImportBody>>20)); err != nil {
+		writeErr(w, err)
 		return
 	}
 	// An unrecognized value must not turn a dry run into a real import.
