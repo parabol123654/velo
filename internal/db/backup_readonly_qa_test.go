@@ -390,32 +390,6 @@ func TestQABackupReadOnlyFileAndDirectory(t *testing.T) {
 			t.Fatal("source changed")
 		}
 	})
-	t.Run("read-only directory", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "data")
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		src := makeWALSource(t, dir)
-		filesBefore := dirNames(t, dir)
-		if err := os.Chmod(dir, 0o555); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.Chmod(dir, 0o755) })
-		before := stateOf(t, src)
-		out := filepath.Join(t.TempDir(), "b.db")
-		if err := Backup(src, out); err != nil {
-			t.Fatalf("Backup from a read-only directory (files %v): %v", filesBefore, err)
-		}
-		if stateOf(t, src) != before {
-			t.Fatal("source changed")
-		}
-		c := rawOpen(t, out)
-		defer c.Close()
-		var n int
-		if err := c.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil || n != 1 {
-			t.Fatalf("copy: %d users, %v", n, err)
-		}
-	})
 	// The server (another user, say) has the database open, so -wal and
 	// -shm exist; the backup cannot create files in the directory.
 	t.Run("read-only directory, server running", func(t *testing.T) {

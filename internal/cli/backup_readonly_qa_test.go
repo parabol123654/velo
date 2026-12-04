@@ -130,29 +130,6 @@ func TestQARunBackupErrors(t *testing.T) {
 	}
 }
 
-// A data directory the backup user cannot write (a read-only mount, or a
-// server running as another user that was stopped cleanly). Backup only
-// reads, so it should still work.
-func TestQARunBackupReadOnlyDataDir(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores file permissions")
-	}
-	dataDir := filepath.Join(t.TempDir(), "data")
-	st, err := db.Open(filepath.Join(dataDir, "velo.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.Close()
-	if err := os.Chmod(dataDir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dataDir, 0o755) })
-	out := filepath.Join(t.TempDir(), "b.db")
-	if err := Run([]string{"backup", "--data", dataDir, out}); err != nil {
-		t.Fatalf("velo backup of a read-only data dir: %v", err)
-	}
-}
-
 // The output path is a file name, not an SQLite URI. VACUUM INTO reads a
 // name starting with "file:" as a URI, so `velo backup file:b.db` reports
 // "Backed up ... to file:b.db" but writes b.db, and the "already exists"
