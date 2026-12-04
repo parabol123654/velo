@@ -57,6 +57,7 @@ func (c sseClient) wants(ev Event) bool {
 type SSEHub struct {
 	mu      sync.Mutex
 	clients map[chan Event]sseClient
+	closed  bool // set by Close: new streams end at once
 	// stillValid, if set, checks the request's credential again once its
 	// stream is registered (see ServeHTTP).
 	stillValid func(*http.Request) bool
@@ -78,9 +79,22 @@ func (h *SSEHub) subscribe(c sseClient) (chan Event, func()) {
 	// blocks); a stream that still falls behind is closed by Broadcast.
 	ch := make(chan Event, 256)
 	h.mu.Lock()
-	h.clients[ch] = c
+	if h.closed {
+		close(ch)
+	} else {
+		h.clients[ch] = c
+	}
 	h.mu.Unlock()
 	return ch, func() { h.remove(ch) }
+}
+
+// Close ends every open stream and any opened later, so a server shutdown
+// does not wait on them; clients reconnect to the next process.
+func (h *SSEHub) Close() {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	h.disconnect(func(sseClient) bool { return true })
 }
 
 // remove closes ch once; safe to call again after DisconnectUser closed it.
