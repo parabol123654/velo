@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -26,6 +27,14 @@ func TestHelperProcess(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	if mode == "tick" { // a child of the agent that keeps working: appends to a file
+		for {
+			f, _ := os.OpenFile(os.Getenv("VELO_AGENT_TICK_FILE"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			f.WriteString("x")
+			f.Close()
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	stdin, _ := io.ReadAll(os.Stdin)
 	first := strings.SplitN(string(stdin), "\n", 2)[0]
 	fmt.Printf("ISSUE=%s ARGS=%q PROMPT=%s\n", os.Getenv("VELO_ISSUE"), os.Args[len(os.Args)-1], first)
@@ -33,6 +42,13 @@ func TestHelperProcess(t *testing.T) {
 	case "fail":
 		os.Exit(3)
 	case "sleep":
+		time.Sleep(10 * time.Second)
+	case "spawn": // start a child with no pipes of ours, then hang
+		child := exec.Command(os.Args[0], "-test.run=TestHelperProcess")
+		child.Env = append(os.Environ(), "VELO_AGENT_HELPER=tick")
+		if err := child.Start(); err != nil {
+			os.Exit(4)
+		}
 		time.Sleep(10 * time.Second)
 	}
 	os.Exit(0)
