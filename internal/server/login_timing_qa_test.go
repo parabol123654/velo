@@ -56,8 +56,8 @@ func TestQALoginRefusalsLookAlike(t *testing.T) {
 	}
 }
 
-// QA: the per-email lock treats an unknown email like a known one, and case or
-// spacing variants of an email share one counter.
+// QA: the client's lock treats an unknown email like a known one, whatever
+// the case or spacing of the email (there is no lock per email).
 func TestQALoginLockSameForUnknownAndKnownEmail(t *testing.T) {
 	for _, email := range []string{"admin@velo.dev", "nobody@velo.dev"} {
 		t.Run(email, func(t *testing.T) {
@@ -70,8 +70,6 @@ func TestQALoginLockSameForUnknownAndKnownEmail(t *testing.T) {
 			variants := []string{email, strings.ToUpper(email), " " + email + " "}
 			var lastRetry string
 			for i := 0; i < 6; i++ {
-				// Clear the IP key each time so only the email key can lock.
-				srv.logins.reset("ip:127.0.0.1")
 				req, _ := http.NewRequest("POST", ts.URL+"/api/auth/login",
 					strings.NewReader(`{"email":"`+variants[i%3]+`","password":"wrong-one"}`))
 				resp, err := http.DefaultClient.Do(req)
