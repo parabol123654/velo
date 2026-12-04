@@ -289,3 +289,35 @@ func TestTokenScopeStore(t *testing.T) {
 		t.Fatalf("listed keys: %+v", list)
 	}
 }
+
+// Backup reads the live database read-only, recent writes in the WAL
+// included, while the server holds it open.
+func TestBackupWhileOpen(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "velo.db")
+	st, err := Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123"); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "backup.db")
+	if err := Backup(src, out); err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	if err := Backup(src, out); !errors.Is(err, ErrConflict) {
+		t.Fatalf("overwrite should be refused, got %v", err)
+	}
+	if err := Backup(filepath.Join(t.TempDir(), "missing.db"), filepath.Join(t.TempDir(), "b.db")); err == nil {
+		t.Fatal("backup of a missing database should fail")
+	}
+	copyStore, err := Open(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyStore.Close()
+	if has, err := copyStore.HasUsers(); err != nil || !has {
+		t.Fatalf("backup lacks data: %v %v", has, err)
+	}
+}
