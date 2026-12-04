@@ -1003,6 +1003,15 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		}
 		prio = &p
 	}
+	noDesc := false
+	switch v := strings.ToLower(qv.Get("summary")); v {
+	case "1", "true":
+		noDesc = true
+	case "", "0", "false":
+	default:
+		writeErr(w, fmt.Errorf("%w: summary must be 1, true, 0 or false, got %q", db.ErrValidation, v))
+		return
+	}
 	limit, _ := strconv.Atoi(qv.Get("limit"))
 	f := db.IssueFilter{
 		ProjectRef:    qv.Get("project"),
@@ -1014,6 +1023,7 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		ParentID:      qv.Get("parent"),
 		LabelID:       qv.Get("label"),
 		Unblocked:     qv.Get("unblocked") == "true" || qv.Get("unblocked") == "1",
+		NoDescription: noDesc,
 		Limit:         limit,
 		ProjectIDs:    allowedProjects(r),
 	}
