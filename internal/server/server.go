@@ -90,6 +90,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
+	// Images load only from Velo, so a remote image in Markdown cannot report
+	// who viewed it. Attachments replace this with their own policy.
+	h.Set("Content-Security-Policy", "img-src 'self'")
 	// A browser write from another site could ride on the session cookie
 	// (CSRF). Only a Bearer header replaces the cookie (authenticateRequest),
 	// and a browser never adds one by itself, so every other request is
@@ -1000,6 +1003,15 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		}
 		prio = &p
 	}
+	noDesc := false
+	switch v := strings.ToLower(qv.Get("summary")); v {
+	case "1", "true":
+		noDesc = true
+	case "", "0", "false":
+	default:
+		writeErr(w, fmt.Errorf("%w: summary must be 1, true, 0 or false, got %q", db.ErrValidation, v))
+		return
+	}
 	limit, _ := strconv.Atoi(qv.Get("limit"))
 	f := db.IssueFilter{
 		ProjectRef:    qv.Get("project"),
@@ -1011,6 +1023,7 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		ParentID:      qv.Get("parent"),
 		LabelID:       qv.Get("label"),
 		Unblocked:     qv.Get("unblocked") == "true" || qv.Get("unblocked") == "1",
+		NoDescription: noDesc,
 		Limit:         limit,
 		ProjectIDs:    allowedProjects(r),
 	}

@@ -361,7 +361,7 @@ func TestQAInternalErrorClientAndMCP(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_issue","arguments":{}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
-	if err := mcp.ServeStdio(strings.NewReader(in), &out, api); err != nil {
+	if err := mcp.ServeStdio(strings.NewReader(in), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "no such table") || strings.Contains(out.String(), "qa_gone") {

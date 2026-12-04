@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/parabol123654/velo/internal/client"
@@ -44,7 +45,10 @@ type toolResult struct {
 	IsError bool          `json:"isError,omitempty"`
 }
 
-func ServeStdio(in io.Reader, out io.Writer, api *client.Client) error {
+// ServeStdio serves MCP over in and out. delete_issue is offered only when
+// allowDelete is set: deletion is permanent, and an agent can be steered by
+// text it reads (a prompt injection in an issue or comment).
+func ServeStdio(in io.Reader, out io.Writer, api *client.Client, allowDelete bool) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	enc := json.NewEncoder(out)
@@ -72,7 +76,7 @@ func ServeStdio(in io.Reader, out io.Writer, api *client.Client) error {
 		if len(req.ID) == 0 || string(req.ID) == "null" {
 			continue
 		}
-		resp := handleRequest(req, api)
+		resp := handleRequest(req, api, allowDelete)
 		if err := enc.Encode(resp); err != nil {
 			return err
 		}
@@ -80,7 +84,7 @@ func ServeStdio(in io.Reader, out io.Writer, api *client.Client) error {
 	return scanner.Err()
 }
 
-func handleRequest(req rpcRequest, api *client.Client) rpcResponse {
+func handleRequest(req rpcRequest, api *client.Client, allowDelete bool) rpcResponse {
 	switch req.Method {
 	case "initialize":
 		var p struct {
@@ -143,7 +147,11 @@ func handleRequest(req rpcRequest, api *client.Client) rpcResponse {
 		}
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: result}
 	case "tools/list":
-		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": toolDefinitions()}}
+		tools := toolDefinitions()
+		if !allowDelete {
+			tools = slices.DeleteFunc(tools, func(t map[string]any) bool { return t["name"] == "delete_issue" })
+		}
+		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": tools}}
 	case "tools/call":
 		var call struct {
 			Name      string         `json:"name"`
@@ -155,6 +163,9 @@ func handleRequest(req rpcRequest, api *client.Client) rpcResponse {
 				ID:      req.ID,
 				Error:   &rpcError{Code: -32602, Message: "invalid tool call params"},
 			}
+		}
+		if call.Name == "delete_issue" && !allowDelete {
+			return rpcErr(req, -32602, "delete_issue is off: start velo mcp with --allow-delete to use it")
 		}
 		text, err := dispatchTool(api, call.Name, call.Arguments)
 		if errors.Is(err, errUnknownTool) {

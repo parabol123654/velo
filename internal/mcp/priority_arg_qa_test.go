@@ -84,7 +84,7 @@ func TestQAMCPIntegerArgsStdio(t *testing.T) {
 		in.WriteString(`{"jsonrpc":"2.0","id":` + strconv.Itoa(i+1) + `,"method":"tools/call","params":{"name":"` + c.tool + `","arguments":` + c.args + `}}` + "\n")
 	}
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(in.String()), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(in.String()), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

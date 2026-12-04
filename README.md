@@ -89,6 +89,8 @@ Give each agent its own API token (Settings), limited to the projects it works o
 }
 ```
 
+`delete_issue` is off by default, since deletion is permanent and an agent can be talked into it by text in an issue; add `"--allow-delete"` to `args` to turn it on.
+
 A typical loop: `next_issue` → `claim_issue` → work → `check_item` per acceptance criterion → `add_comment` → `update_issue` to In Review. The `work_on_issue` prompt walks an agent through it. Tools, resources and prompts: [SPEC.md](./SPEC.md#integrations).
 
 **Agent runner.** `velo agent` runs a coding agent on your machine for each issue labeled `agent`:
@@ -112,7 +114,7 @@ Commits and pull requests that mention `DEV-42` get a comment on DEV-42. `Fixes`
 cp -r ./data/uploads backup-uploads/
 ```
 
-Don't copy `velo.db` alone while the server runs: recent writes may still be in `velo.db-wal`. To restore, stop Velo and put the backup in place as `data/velo.db`. In Docker: `docker exec <container> velo backup --data /data /data/backup.db`.
+Backup only reads the database and never upgrades its schema, so a newer `velo` binary can back up the data of an older running server. Don't copy `velo.db` alone while the server runs: recent writes may still be in `velo.db-wal`. To restore, stop Velo and put the backup in place as `data/velo.db`. In Docker: `docker exec <container> velo backup --data /data /data/backup.db`.
 
 Older versions kept uploads after their issue was deleted. `./velo uploads prune --data ./data` lists unused uploads older than a day; add `--apply` to delete them.
 

@@ -96,7 +96,7 @@ async function renderBoard() {
   await screen.findByText('Charlie');
 }
 
-const loads = (key: string) => calls.filter((c) => c.method === 'GET' && c.url === `/api/issues?project=${key}`).length;
+const loads = (key: string) => calls.filter((c) => c.method === 'GET' && c.url === `/api/issues?project=${key}&summary=1`).length;
 
 // #39: the workspace loads once at start and once per project switch.
 describe('workspace loading', () => {
@@ -229,7 +229,7 @@ describe('query filter', () => {
     await userEvent.type(box, 'assignee:me{Enter}');
     await waitFor(() => expect(screen.queryByText('Bravo')).toBeNull());
     expect(screen.getByText('Alpha')).toBeTruthy();
-    expect(calls.some((c) => c.url === '/api/issues?project=DEV&q=assignee%3Ame')).toBe(true);
+    expect(calls.some((c) => c.url === '/api/issues?project=DEV&q=assignee%3Ame&summary=1')).toBe(true);
     await userEvent.type(box, '{Escape}');
     expect(await screen.findByText('Bravo')).toBeTruthy();
   });
