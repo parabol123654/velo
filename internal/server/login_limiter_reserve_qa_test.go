@@ -147,8 +147,9 @@ func TestQAConcurrentWrongManyEmailsOneIP(t *testing.T) {
 	}
 }
 
-// QA: with TrustProxy, one email from many forwarded IPs at once: the email
-// key caps checks at 5.
+// QA: with TrustProxy, one email from many forwarded IPs at once: there is no
+// key per email, so each client's single attempt is checked, and the owner
+// still signs in from another client afterwards.
 func TestQAConcurrentWrongOneEmailManyIPs(t *testing.T) {
 	// A real bcrypt cost keeps requests in flight long enough to overlap.
 	t.Cleanup(db.SetPasswordCostForTests(bcrypt.DefaultCost))
@@ -165,13 +166,11 @@ func TestQAConcurrentWrongOneEmailManyIPs(t *testing.T) {
 			checkRefusal(t, r)
 		}
 	}
-	if checked > 5 {
-		t.Fatalf("%d checked for one email, want at most 5", checked)
+	if checked != 60 {
+		t.Fatalf("%d of 60 checked, want all: each client tried once", checked)
 	}
-	// Forwarded IPs used only once are not locked: a different email from a
-	// fresh forwarded IP is still checked.
-	if r := qaLimLogin(t, ts, `{"email":"other@velo.dev","password":"x"}`, "10.200.0.1"); r.code != http.StatusUnauthorized {
-		t.Fatalf("other email from fresh IP: %+v, want 401", r)
+	if r := qaLimLogin(t, ts, qaAdminCreds, "10.200.0.1"); r.code != http.StatusOK {
+		t.Fatalf("owner from a fresh IP after the burst: %+v, want 200", r)
 	}
 }
 
