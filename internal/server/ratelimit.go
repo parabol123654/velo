@@ -132,9 +132,9 @@ func (s *Server) loginKey(r *http.Request) string {
 			}
 		}
 	}
-	ip := net.ParseIP(host)
+	ip := parseForwardedIP(host) // drops a link-local peer's zone
 	switch {
-	case ip == nil: // not an address (a test's RemoteAddr): as it is
+	case ip == nil: // not an address: as it is
 		return "ip:" + host
 	case ip.To4() != nil:
 		return "ip:" + ip.To4().String()
