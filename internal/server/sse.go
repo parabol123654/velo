@@ -58,13 +58,15 @@ type SSEHub struct {
 	mu      sync.Mutex
 	clients map[chan Event]sseClient
 	// stillValid, if set, checks the request's credential again once its
-	// stream is registered (see ServeHTTP).
+	// stream is registered, and at each keepalive (see ServeHTTP).
 	stillValid func(*http.Request) bool
+	keepalive  time.Duration // 25 s; tests shorten it
 }
 
 func NewSSEHub() *SSEHub {
 	return &SSEHub{
-		clients: make(map[chan Event]sseClient),
+		clients:   make(map[chan Event]sseClient),
+		keepalive: 25 * time.Second,
 	}
 }
 
@@ -183,7 +185,7 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "event: connected\ndata: {\"ok\":true}\n\n")
 	flusher.Flush()
 
-	ticker := time.NewTicker(25 * time.Second)
+	ticker := time.NewTicker(h.keepalive)
 	defer ticker.Stop()
 
 	for {
@@ -191,6 +193,10 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+			// A session that expired ends its stream; nothing else notices.
+			if h.stillValid != nil && !h.stillValid(r) {
+				return
+			}
 			fmt.Fprintf(w, ": keepalive\n\n")
 			flusher.Flush()
 		case ev, open := <-ch:
