@@ -339,7 +339,7 @@ func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
 		clauses = append(clauses, "i.assignee_id IS NULL")
 	} else if f.AssigneeID != "" {
 		clauses = append(clauses, "i.assignee_id IN (SELECT id FROM users WHERE id = ? OR email = ? COLLATE NOCASE)")
-		args = append(args, f.AssigneeID, f.AssigneeID)
+		args = append(args, f.AssigneeID, strings.ToLower(f.AssigneeID)) // emails are stored lower-cased
 	}
 	if f.Priority != nil {
 		op := f.PriorityOp
@@ -918,7 +918,7 @@ func resolveAssignee(q rowQuerier, actorID, raw string) (id, name string, err er
 		raw = actorID
 	}
 	err = q.QueryRow(
-		`SELECT id, name FROM users WHERE (id = ? OR email = ? COLLATE NOCASE) AND disabled_at IS NULL`, raw, raw,
+		`SELECT id, name FROM users WHERE (id = ? OR email = ? COLLATE NOCASE) AND disabled_at IS NULL`, raw, strings.ToLower(raw),
 	).Scan(&id, &name)
 	if err != nil {
 		return "", "", fmt.Errorf("%w: assignee not found or disabled", ErrValidation)

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -38,6 +39,24 @@ func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
 		return nil, err
 	}
 
+	emails := map[string]string{} // user ID -> email, for assignees
+	rows, err := s.db.Query(`SELECT id, email FROM users`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id, email string
+		if err := rows.Scan(&id, &email); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		emails[id] = email
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
 	expIssues := make([]ExportIssue, 0, len(issues))
 	for _, it := range issues {
 		lbNames := make([]string, 0, len(it.Labels))
@@ -58,6 +77,7 @@ func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
 			StateCat:    it.StateCategory,
 			Priority:    it.Priority,
 			CycleName:   it.CycleName,
+			Assignee:    emails[it.AssigneeID],
 			Labels:      lbNames,
 			CreatedAt:   it.CreatedAt,
 		}
@@ -121,7 +141,18 @@ func (s *Store) ExportProjectMarkdown(projectRef string) (string, error) {
 	return sb.String(), nil
 }
 
-func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, err error) {
+func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, error) {
+	res, err := s.ImportProjectBundle(actorID, b)
+	if err != nil {
+		return nil, err
+	}
+	return &res.Project, nil
+}
+
+// ImportProjectBundle creates a project from a JSON bundle. An issue whose
+// assignee email belongs to no enabled user is left unassigned and listed in
+// the result.
+func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *ImportedProject, err error) {
 	if b == nil || b.Project.Key == "" || b.Project.Name == "" {
 		return nil, fmt.Errorf("%w: invalid export bundle", ErrValidation)
 	}
@@ -394,11 +425,22 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 	}
 
 	identMap := map[string]string{} // old identifier -> new identifier
+	var unassigned []string         // "NEW-2: email" of issues left unassigned
 	for _, ei := range b.Issues {
 		var labelIDs []string
 		for _, name := range ei.Labels {
 			if id := labelByName[foldKey(name)]; !slices.Contains(labelIDs, id) {
 				labelIDs = append(labelIDs, id)
+			}
+		}
+		var assigneeID string
+		// Stored emails are lower-cased with strings.ToLower; COLLATE NOCASE
+		// folds only ASCII, so lower-case here too.
+		email := strings.TrimSpace(ei.Assignee)
+		if email != "" {
+			err := s.db.QueryRow(`SELECT id FROM users WHERE email = ? COLLATE NOCASE AND disabled_at IS NULL`, strings.ToLower(email)).Scan(&assigneeID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
 			}
 		}
 		iss, err := s.CreateIssue(actorID, CreateIssueInput{
@@ -407,11 +449,15 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			Description: ei.Description,
 			StateID:     stateByName[foldKey(ei.StateName)],
 			Priority:    ei.Priority,
+			AssigneeID:  assigneeID,
 			CycleID:     cycleByName[foldKey(ei.CycleName)],
 			LabelIDs:    labelIDs,
 		})
 		if err != nil {
 			return nil, err
+		}
+		if email != "" && assigneeID == "" {
+			unassigned = append(unassigned, iss.Identifier+": "+email)
 		}
 		identMap[ei.Identifier] = iss.Identifier
 		if !ei.CreatedAt.IsZero() {
@@ -471,7 +517,11 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (_ *Project, 
 			return nil, fmt.Errorf("link %s %s %s: %w", l.Source, l.Kind, l.Target, err)
 		}
 	}
-	return s.GetProject(proj.ID)
+	p, err := s.GetProject(proj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &ImportedProject{Project: *p, Unassigned: unassigned}, nil
 }
 
 // foldKey is a name for comparing ignoring case, Unicode included: upper

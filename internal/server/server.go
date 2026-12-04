@@ -895,13 +895,13 @@ func (s *Server) handleImportProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	proj, err := s.store.ImportProjectJSON(currentUser(r).ID, &bundle)
+	res, err := s.store.ImportProjectBundle(currentUser(r).ID, &bundle)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	s.hub.Broadcast("project.created", proj.ID, proj)
-	writeJSON(w, http.StatusCreated, proj)
+	s.hub.Broadcast("project.created", res.ID, &res.Project)
+	writeJSON(w, http.StatusCreated, res)
 }
 
 // maxImportBody caps one import batch (#16); velo import splits bigger imports.
