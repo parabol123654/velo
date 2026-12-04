@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -210,22 +211,27 @@ func (s *Store) hydrateLabels(issues []Issue) error {
 	if len(issues) == 0 {
 		return nil
 	}
-	placeholders := make([]string, len(issues))
-	args := make([]any, len(issues))
+	// The IDs go in as one JSON array: one placeholder per issue would fail
+	// above SQLite's limit on variables (about 32k).
+	ids := make([]string, len(issues))
 	idxByID := make(map[string][]int, len(issues))
 	for idx, it := range issues {
-		placeholders[idx] = "?"
-		args[idx] = it.ID
+		ids[idx] = it.ID
 		idxByID[it.ID] = append(idxByID[it.ID], idx)
 	}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
 
-	q := fmt.Sprintf(`
+	q := `
 		SELECT il.issue_id, l.id, l.project_id, l.name, l.color
 		FROM issue_labels il
 		JOIN labels l ON l.id = il.label_id
-		WHERE il.issue_id IN (%s)
+		WHERE il.issue_id IN (SELECT value FROM json_each(?))
 		ORDER BY l.name ASC
-	`, strings.Join(placeholders, ","))
+	`
+	args := []any{string(idsJSON)}
 
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
@@ -398,6 +404,9 @@ func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
 	}
 
 	query := baseIssueSelect
+	if f.NoDescription {
+		query = strings.Replace(query, "i.title, i.description,", "i.title, '',", 1)
+	}
 	if len(clauses) > 0 {
 		query += " WHERE " + strings.Join(clauses, " AND ")
 	}

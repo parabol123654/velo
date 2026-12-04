@@ -1011,6 +1011,7 @@ func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		ParentID:      qv.Get("parent"),
 		LabelID:       qv.Get("label"),
 		Unblocked:     qv.Get("unblocked") == "true" || qv.Get("unblocked") == "1",
+		NoDescription: qv.Get("summary") == "1",
 		Limit:         limit,
 		ProjectIDs:    allowedProjects(r),
 	}
