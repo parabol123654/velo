@@ -214,6 +214,42 @@ func (s *Store) GetUserBySession(rawToken string) (*User, error) {
 	return &u, nil
 }
 
+// DeleteExpiredSessions removes every expired session, which GetUserBySession
+// otherwise only removes when one is presented. It returns how many went.
+func (s *Store) DeleteExpiredSessions() (int64, error) {
+	rows, err := s.db.Query(`SELECT token_hash, expires_at FROM sessions`)
+	if err != nil {
+		return 0, err
+	}
+	var expired []string
+	now := time.Now().UTC()
+	for rows.Next() {
+		var hash string
+		var exp time.Time
+		if err := rows.Scan(&hash, &exp); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if now.After(exp) {
+			expired = append(expired, hash)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, hash := range expired {
+		res, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, hash) // sessions are never extended
+		if err != nil {
+			return n, err
+		}
+		k, _ := res.RowsAffected()
+		n += k
+	}
+	return n, nil
+}
+
 func (s *Store) DeleteSession(rawToken string) error {
 	if rawToken == "" {
 		return nil
