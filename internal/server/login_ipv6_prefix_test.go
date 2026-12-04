@@ -45,3 +45,15 @@ func TestLoginLimitCountsIPv6By64(t *testing.T) {
 		t.Fatalf("IPv4 neighbor: %d, want 200", c)
 	}
 }
+
+// A link-local peer arrives with a zone ("[fe80::1%eth0]:port"); the zone
+// must not make each address a client of its own.
+func TestLoginLimitZonedPeerCountedBy64(t *testing.T) {
+	srv := qaPeerSetupAdmin(t)
+	for i := 1; i <= 5; i++ {
+		qaServe(srv, "/api/auth/login", fmt.Sprintf("[fe80::%x%%eth0]:4000", i), `{"email":"admin@velo.dev","password":"wrong"}`)
+	}
+	if c := qaServe(srv, "/api/auth/login", "[fe80::ff%eth0]:4000", qaAdminCreds).Code; c != http.StatusTooManyRequests {
+		t.Fatalf("new link-local address after 5 failures in its /64: %d, want 429", c)
+	}
+}
