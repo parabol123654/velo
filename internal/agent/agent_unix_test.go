@@ -16,7 +16,7 @@ import (
 func TestTimeoutKillsChildProcesses(t *testing.T) {
 	tick := filepath.Join(t.TempDir(), "tick")
 	t.Setenv("VELO_AGENT_TICK_FILE", tick)
-	cfg := Config{Cmd: helperCmd(t, "spawn"), Timeout: time.Second}
+	cfg := Config{Cmd: helperCmd(t, "spawn"), Timeout: 3 * time.Second} // room for two starts of the test binary
 	res := runCommand(context.Background(), cfg, "DEV-1", "prompt", io.Discard)
 	if !res.timedOut {
 		t.Fatalf("want a timeout, got %+v", res)
