@@ -40,7 +40,7 @@ func TestLoginRateLimit(t *testing.T) {
 	if login("password123") != http.StatusOK {
 		t.Fatal("lock did not lift after the window")
 	}
-	// A success resets the email counter; failures spread over time do not lock.
+	// Failures spread over time do not lock.
 	for i := 0; i < 4; i++ {
 		login("wrong")
 	}
