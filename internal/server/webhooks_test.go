@@ -242,6 +242,7 @@ func TestWebhookRedirectAndTimeout(t *testing.T) {
 
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // the server notices a closed connection only after the body
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -272,6 +273,7 @@ func TestWebhookCloseDoesNotWait(t *testing.T) {
 	started := make(chan struct{}, 1)
 	ended := make(chan struct{})
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
 		started <- struct{}{}
 		<-r.Context().Done()
 		close(ended)
@@ -313,6 +315,7 @@ func TestWebhookQueueFull(t *testing.T) {
 	call(t, "POST", ts.URL+"/api/projects", admin, `{"key":"DEV","name":"Dev"}`)
 	release := make(chan struct{})
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // the server notices a closed connection only after the body
 		select {
 		case <-release:
 		case <-r.Context().Done():
