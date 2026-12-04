@@ -8,7 +8,7 @@ LDFLAGS := -s -w -X github.com/parabol123654/velo/internal/version.Version=$(VER
 all: build
 
 build-web:
-	cd web && npm install --no-audit --no-fund && npm run build
+	cd web && npm ci --no-audit --no-fund && npm run build
 
 build-go:
 	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o velo ./cmd/velo

@@ -19,6 +19,7 @@ A small, self-hosted issue tracker for individuals, small teams and their coding
 From a [release binary](https://github.com/parabol123654/velo/releases):
 
 ```bash
+sha256sum -c --ignore-missing checksums.txt   # checksums.txt from the same release (after v0.3.0)
 ./velo serve --addr :8080 --data ./data
 ```
 
