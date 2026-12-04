@@ -63,7 +63,7 @@ func TestQAMCPQuerySyntaxStdio(t *testing.T) {
 		in.WriteByte('\n')
 	}
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(in.String()), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(in.String()), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

@@ -20,7 +20,7 @@ type rawResp struct {
 func serveLines(t *testing.T, api *client.Client, lines ...string) []rawResp {
 	t.Helper()
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	var rs []rawResp

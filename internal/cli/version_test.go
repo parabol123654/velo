@@ -26,7 +26,7 @@ func TestVersionAndMCPAgree(t *testing.T) {
 
 	var buf bytes.Buffer
 	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}` + "\n")
-	if err := mcp.ServeStdio(in, &buf, client.New("http://127.0.0.1:0", "")); err != nil {
+	if err := mcp.ServeStdio(in, &buf, client.New("http://127.0.0.1:0", ""), false); err != nil {
 		t.Fatal(err)
 	}
 	var resp struct {

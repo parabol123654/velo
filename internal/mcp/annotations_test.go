@@ -75,7 +75,7 @@ func TestInitializeNegotiatesTheProtocolVersion(t *testing.T) {
 		}
 		var out bytes.Buffer
 		in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` + params + "}\n"
-		if err := ServeStdio(strings.NewReader(in), &out, nil); err != nil {
+		if err := ServeStdio(strings.NewReader(in), &out, nil, true); err != nil {
 			t.Fatal(err)
 		}
 		var r struct {
@@ -93,7 +93,7 @@ func TestInitializeNegotiatesTheProtocolVersion(t *testing.T) {
 func TestUnknownToolIsAProtocolError(t *testing.T) {
 	var out bytes.Buffer
 	in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"no_such_tool","arguments":{"priority":"x"}}}` + "\n"
-	if err := ServeStdio(strings.NewReader(in), &out, nil); err != nil {
+	if err := ServeStdio(strings.NewReader(in), &out, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	var r struct {
