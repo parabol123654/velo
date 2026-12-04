@@ -46,6 +46,10 @@ export function IssueDrawer({
   const [titleDraft, setTitleDraft] = useState('');
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState('');
+  // The due date being typed, saved on blur or Enter; null when not editing.
+  // A date input fires a change per digit of the year (0002-, 0020-, ...),
+  // so each change must not go to the server.
+  const [dueDraft, setDueDraft] = useState<string | null>(null);
   const [subTitle, setSubTitle] = useState('');
   const [commentBody, setCommentBody] = useState('');
   const [editingComment, setEditingComment] = useState<string | null>(null);
@@ -77,6 +81,7 @@ export function IssueDrawer({
     }
     setEditingTitle(false);
     setEditingDesc(false);
+    setDueDraft(null);
     setChecklistError('');
     void loadDetail(issueRef);
   }, [issueRef]);
@@ -102,6 +107,12 @@ export function IssueDrawer({
   }, [lastEvent]); // only a new event should trigger a refresh
 
   if (!issueRef || !issue) return null;
+
+  const saveDue = () => {
+    const d = dueDraft;
+    setDueDraft(null);
+    if (d !== null && d !== (issue.due_date ?? '')) void patchField({ due_date: d });
+  };
 
   const patchField = async (patch: Record<string, unknown>) => {
     const updated = await api.updateIssue(issue.identifier, patch);
@@ -339,8 +350,15 @@ export function IssueDrawer({
               <input
                 id="issue-due-date"
                 type="date"
-                value={issue.due_date ?? ''}
-                onChange={(e) => void patchField({ due_date: e.target.value })}
+                value={dueDraft ?? issue.due_date ?? ''}
+                onChange={(e) => setDueDraft(e.target.value)}
+                onBlur={saveDue}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    saveDue();
+                  }
+                }}
                 className={`w-full px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 ${
                   isOverdue(issue) ? 'text-rose-500' : 'text-zinc-800 dark:text-zinc-200'
                 }`}
