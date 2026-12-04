@@ -359,8 +359,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 // wrong password: it is a failure when do's error is failure. When the IP is
 // locked out it answers 429 itself and returns false.
 func (s *Server) throttledByIP(w http.ResponseWriter, r *http.Request, failure error, do func() error) (ok bool, err error) {
-	ipKey, _ := s.loginKeys(r, "")
-	res, wait := s.logins.reserve(ipKey)
+	res, wait := s.logins.reserve(s.loginKey(r))
 	if wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again later"})
@@ -379,10 +378,9 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	ipKey, emailKey := s.loginKeys(r, body.Email)
 	// Count the attempt before bcrypt, so requests sent at once cannot all
 	// get past the limit; give it back unless the password was wrong.
-	res, wait := s.logins.reserve(ipKey, emailKey)
+	res, wait := s.logins.reserve(s.loginKey(r))
 	if wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed logins; try again later"})
@@ -398,7 +396,6 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.logins.reset(emailKey)
 	tok, exp, err := s.store.CreateSession(u.ID, sessionTTL)
 	if err != nil {
 		writeErr(w, err)
