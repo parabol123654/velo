@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -130,22 +131,33 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 func decodeJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := decodeOne(dec, dst); err != nil {
+	body := io.LimitReader(r.Body, 4<<20)
+	if err := decodeOne(json.NewDecoder(body), body, dst); err != nil {
 		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
 	}
 	return nil
 }
 
-// decodeOne decodes one JSON value and refuses anything after it.
-func decodeOne(dec *json.Decoder, dst any) error {
+// decodeOne decodes one JSON value from dec, which reads body, and refuses
+// anything but whitespace after it. The rest is read byte by byte rather than
+// with dec.Token, which rescans trailing whitespace on every refill, and a read
+// error such as *http.MaxBytesError is returned as it is.
+func decodeOne(dec *json.Decoder, body io.Reader, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("unexpected data after the JSON value")
+	rest := bufio.NewReader(io.MultiReader(dec.Buffered(), body))
+	for {
+		c, err := rest.ReadByte()
+		switch {
+		case err == io.EOF:
+			return nil
+		case err != nil:
+			return err
+		case c != ' ' && c != '\t' && c != '\n' && c != '\r':
+			return errors.New("unexpected data after the JSON value")
+		}
 	}
-	return nil
 }
 
 // authenticateRequest returns the caller and, when an API token was used, the token.
@@ -584,9 +596,10 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	// Strict: a scope that does not parse, or a misspelled scope field,
 	// must not leave a token for every project with write access.
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	limited := io.LimitReader(r.Body, 4<<20)
+	dec := json.NewDecoder(limited)
 	dec.DisallowUnknownFields()
-	if err := decodeOne(dec, &body); err != nil {
+	if err := decodeOne(dec, limited, &body); err != nil {
 		writeErr(w, fmt.Errorf("%w: invalid token request: %v", db.ErrValidation, err))
 		return
 	}
@@ -891,7 +904,7 @@ func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleImportProject(w http.ResponseWriter, r *http.Request) {
 	var bundle db.ExportBundle
-	if err := decodeJSON(r, &bundle); err != nil {
+	if err := decodeImport(w, r, &bundle, fmt.Sprintf("the project file is larger than %d MB", maxImportBody>>20)); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -904,28 +917,32 @@ func (s *Server) handleImportProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, res)
 }
 
-// maxImportBody caps one import batch (#16); velo import splits bigger imports.
+// maxImportBody caps one import batch (#16) or project file; velo import
+// splits bigger batches.
 const maxImportBody = 32 << 20
+
+// decodeImport reads an import body of up to maxImportBody, which ordinary
+// requests (decodeJSON, 4 MB) would cut short; tooBig says what to do instead.
+func decodeImport(w http.ResponseWriter, r *http.Request, dst any, tooBig string) error {
+	body := http.MaxBytesReader(w, r.Body, maxImportBody)
+	err := decodeOne(json.NewDecoder(body), body, dst)
+	var maxErr *http.MaxBytesError
+	switch {
+	case errors.As(err, &maxErr):
+		return fmt.Errorf("%w: %s", db.ErrValidation, tooBig)
+	case err != nil:
+		return fmt.Errorf("%w: invalid JSON body", db.ErrValidation)
+	}
+	return nil
+}
 
 // handleImportIssues imports a batch of issues from another tracker into the
 // project (db.ImportIssues). With ?dry_run=1 it reports and writes nothing.
 // A real import sends one project.updated, so open boards reload once.
 func (s *Server) handleImportIssues(w http.ResponseWriter, r *http.Request) {
 	var batch db.ImportBatch
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImportBody))
-	err := dec.Decode(&batch)
-	if err == nil {
-		if _, next := dec.Token(); next != io.EOF {
-			err = errors.New("data after the batch")
-		}
-	}
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			writeErr(w, fmt.Errorf("%w: the import batch is larger than %d MB; send fewer issues at a time", db.ErrValidation, maxImportBody>>20))
-			return
-		}
-		writeErr(w, fmt.Errorf("%w: invalid JSON body", db.ErrValidation))
+	if err := decodeImport(w, r, &batch, fmt.Sprintf("the import batch is larger than %d MB; send fewer issues at a time", maxImportBody>>20)); err != nil {
+		writeErr(w, err)
 		return
 	}
 	// An unrecognized value must not turn a dry run into a real import.
