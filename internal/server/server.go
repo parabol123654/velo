@@ -68,9 +68,10 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	// Sessions that expired while the server was down; later ones end at
-	// their next use, and their streams at the next keepalive.
+	// their next use, and their streams at the next keepalive. Housekeeping
+	// only: an expired session is refused anyway, so a failure is logged.
 	if _, err := store.DeleteExpiredSessions(); err != nil {
-		return nil, fmt.Errorf("delete expired sessions: %w", err)
+		log.Printf("delete expired sessions: %v", err)
 	}
 	s.hub.stillValid = func(r *http.Request) bool {
 		_, _, err := s.authenticateRequest(r)
