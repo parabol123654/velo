@@ -330,7 +330,7 @@ func TestQAForwardedForRepeatedLines(t *testing.T) {
 }
 
 // IPv6 and IPv4-mapped addresses are normalized, so spelling variants share
-// one counter.
+// one counter; IPv6 clients are counted by their /64.
 func TestQAForwardedForIPv6(t *testing.T) {
 	q, _ := newQAThrottle(t, true)
 	q.lock("2001:db8::1")
@@ -339,8 +339,11 @@ func TestQAForwardedForIPv6(t *testing.T) {
 			t.Errorf("%q: %d, want 429 (same client)", same, c)
 		}
 	}
-	if c := q.failIP("2001:db8::2"); c != http.StatusUnauthorized {
-		t.Errorf("other IPv6 client locked: %d", c)
+	if c := q.failIP("2001:db8::2"); c != http.StatusTooManyRequests {
+		t.Errorf("another address in the same /64 escaped the lock: %d, want 429", c)
+	}
+	if c := q.failIP("2001:db8:0:1::1"); c != http.StatusUnauthorized {
+		t.Errorf("IPv6 client in another /64 locked: %d", c)
 	}
 
 	q.lock("203.0.113.50")
