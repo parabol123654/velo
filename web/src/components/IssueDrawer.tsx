@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { LiveEvent, touchesIssue } from '../live';
 import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
+import { isOverdue } from '../due';
 
 export function IssueDrawer({
   issueRef,
@@ -329,6 +330,21 @@ export function IssueDrawer({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label htmlFor="issue-due-date" className="block text-zinc-400 mb-1">
+                Due date
+              </label>
+              <input
+                id="issue-due-date"
+                type="date"
+                value={issue.due_date ?? ''}
+                onChange={(e) => void patchField({ due_date: e.target.value })}
+                className={`w-full px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 ${
+                  isOverdue(issue) ? 'text-rose-500' : 'text-zinc-800 dark:text-zinc-200'
+                }`}
+              />
             </div>
           </div>
 

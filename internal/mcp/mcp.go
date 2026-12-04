@@ -229,7 +229,7 @@ func checkIntArgs(args map[string]any, keys ...string) error {
 // checkUpdateIssueTypes refuses update_issue arguments of the wrong JSON type,
 // which strArg would turn into text ("42", "map[]") and strSliceArg would drop.
 func checkUpdateIssueTypes(args map[string]any) error {
-	for _, k := range []string{"title", "description", "state", "parent", "assignee", "cycle"} {
+	for _, k := range []string{"title", "description", "state", "parent", "assignee", "cycle", "due_date"} {
 		if v := args[k]; v != nil {
 			if _, ok := v.(string); !ok {
 				return fmt.Errorf("%s must be a string, got %v", k, v)
@@ -349,6 +349,7 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 			Priority:    prio,
 			AssigneeID:  strArg(args, "assignee"),
 			CycleID:     strArg(args, "cycle"),
+			DueDate:     strArg(args, "due_date"),
 			LabelIDs:    strSliceArg(args, "labels"),
 		})
 		if err != nil {
@@ -392,6 +393,10 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		if args["cycle"] != nil {
 			s := strArg(args, "cycle")
 			patch.CycleID = &s
+		}
+		if args["due_date"] != nil {
+			s := strArg(args, "due_date")
+			patch.DueDate = &s
 		}
 		if args["labels"] != nil {
 			lbs := strSliceArg(args, "labels")
@@ -621,7 +626,7 @@ func toolList() []map[string]any {
 					"state":     map[string]any{"type": "string", "description": "Workflow state name such as Todo or In Progress"},
 					"category":  map[string]any{"type": "string", "description": "backlog, unstarted, started, completed, or canceled"},
 					"priority":  map[string]any{"type": "integer", "description": "0=None, 1=Low, 2=Medium, 3=High, 4=Urgent"},
-					"query":     map[string]any{"type": "string", "description": "Optional query: assignee:me|none|<email> state:\"In Progress\" label:bug (repeat for all of several) priority:3|>=high (0-4 or none, low, medium, high, urgent; =, >, >=, <, <=) cycle:\"Sprint 1\"|none project:DEV parent:DEV-1 is:open|closed|blocked|unblocked has:parent no:parent; other words are full-text search. Quote values with spaces, and text containing a colon. An unknown key is an error."},
+					"query":     map[string]any{"type": "string", "description": "Optional query: assignee:me|none|<email> state:\"In Progress\" label:bug (repeat for all of several) priority:3|>=high (0-4 or none, low, medium, high, urgent; =, >, >=, <, <=) cycle:\"Sprint 1\"|none project:DEV parent:DEV-1 is:open|closed|blocked|unblocked|overdue has:parent|due no:parent|due; other words are full-text search. Quote values with spaces, and text containing a colon. An unknown key is an error."},
 					"assignee":  map[string]any{"type": "string", "description": "User email, \"me\", or \"none\" for unassigned"},
 					"cycle":     map[string]any{"type": "string", "description": "Cycle name, or \"none\" for issues without a cycle"},
 					"label":     map[string]any{"type": "string", "description": "Label name"},
@@ -656,6 +661,7 @@ func toolList() []map[string]any {
 					"parent":      map[string]any{"type": "string", "description": "Optional parent issue identifier (e.g. DEV-1) to create a sub-issue"},
 					"assignee":    map[string]any{"type": "string", "description": "Optional assignee email, or \"me\""},
 					"cycle":       map[string]any{"type": "string", "description": "Optional cycle name"},
+					"due_date":    map[string]any{"type": "string", "description": "Optional due date, YYYY-MM-DD"},
 					"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Label names such as bug, feature; they must already exist in the project (create_label), otherwise the call fails"},
 				},
 				"required": []string{"project", "title"},
@@ -663,7 +669,7 @@ func toolList() []map[string]any {
 		},
 		{
 			"name":        "update_issue",
-			"description": "Update an existing issue's workflow state (e.g. 'In Progress', 'In Review', 'Done'), priority, title, description, assignee, cycle, parent, or labels. Omit a field or pass null to keep it; pass an empty string to clear assignee, cycle or parent.",
+			"description": "Update an existing issue's workflow state (e.g. 'In Progress', 'In Review', 'Done'), priority, title, description, assignee, cycle, due date, parent, or labels. Omit a field or pass null to keep it; pass an empty string to clear assignee, cycle, due date or parent.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -675,6 +681,7 @@ func toolList() []map[string]any {
 					"parent":      map[string]any{"type": "string", "description": "Parent identifier (e.g. DEV-1)"},
 					"assignee":    map[string]any{"type": "string", "description": "User email or \"me\""},
 					"cycle":       map[string]any{"type": "string", "description": "Cycle name"},
+					"due_date":    map[string]any{"type": "string", "description": "Due date YYYY-MM-DD"},
 					"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Full list of label names (replaces current labels); each must already exist in the project"},
 				},
 				"required": []string{"ref"},
@@ -698,7 +705,7 @@ func toolList() []map[string]any {
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"query": map[string]any{"type": "string", "description": "Keywords, an identifier, and/or filters: assignee:me|none|<email> state:\"In Progress\" label:bug (repeat for all of several) priority:3|>=high (0-4 or none, low, medium, high, urgent; =, >, >=, <, <=) cycle:\"Sprint 1\"|none project:DEV parent:DEV-1 is:open|closed|blocked|unblocked has:parent no:parent; other words are full-text search. Quote values with spaces, and text containing a colon. An unknown key is an error."},
+					"query": map[string]any{"type": "string", "description": "Keywords, an identifier, and/or filters: assignee:me|none|<email> state:\"In Progress\" label:bug (repeat for all of several) priority:3|>=high (0-4 or none, low, medium, high, urgent; =, >, >=, <, <=) cycle:\"Sprint 1\"|none project:DEV parent:DEV-1 is:open|closed|blocked|unblocked|overdue has:parent|due no:parent|due; other words are full-text search. Quote values with spaces, and text containing a colon. An unknown key is an error."},
 					"limit": map[string]any{"type": "integer", "description": "Max results (default 20)"},
 				},
 				"required": []string{"query"},

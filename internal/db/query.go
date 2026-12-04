@@ -22,7 +22,7 @@ var queryKeys = []string{"assignee", "state", "label", "priority", "cycle", "pro
 
 // ParseIssueQuery turns a query such as
 //
-//	assignee:me state:"In Progress" label:bug priority:>=3 is:open crash
+//	assignee:me state:"In Progress" label:bug priority:>=3 is:open is:overdue crash
 //
 // into an IssueFilter. key:value pairs filter; everything else is free text
 // for full-text search. Values with spaces go in double quotes, and so does
@@ -88,18 +88,26 @@ func ParseIssueQuery(s string) (IssueFilter, error) {
 				return f, err
 			}
 			f.Priority, f.PriorityOp = &n, op
-		case "parent", "has", "no":
-			v := value
-			if key != "parent" {
-				if !strings.EqualFold(value, "parent") {
-					return f, fmt.Errorf("%w: %s: takes parent (got %q)", ErrValidation, key, value)
+		case "has", "no":
+			switch strings.ToLower(value) {
+			case "parent":
+				if err := once("parent"); err != nil {
+					return f, err
 				}
-				v = map[string]string{"has": "any", "no": "root"}[key]
+				f.ParentID = map[string]string{"has": "any", "no": "root"}[key]
+			case "due":
+				if err := once("due"); err != nil {
+					return f, err
+				}
+				f.Due = map[string]string{"has": "any", "no": "none"}[key]
+			default:
+				return f, fmt.Errorf("%w: %s: takes parent or due (got %q)", ErrValidation, key, value)
 			}
+		case "parent":
 			if err := once("parent"); err != nil {
 				return f, err
 			}
-			f.ParentID = v
+			f.ParentID = value
 		case "is":
 			switch v := strings.ToLower(value); v {
 			case "open", "closed":
@@ -111,8 +119,10 @@ func ParseIssueQuery(s string) (IssueFilter, error) {
 				f.Blocked = true
 			case "unblocked":
 				f.Unblocked = true
+			case "overdue":
+				f.Overdue = true
 			default:
-				return f, fmt.Errorf("%w: is: takes open, closed, blocked or unblocked (got %q)", ErrValidation, value)
+				return f, fmt.Errorf("%w: is: takes open, closed, blocked, unblocked or overdue (got %q)", ErrValidation, value)
 			}
 			if f.Blocked && f.Unblocked {
 				return f, fmt.Errorf("%w: is:blocked and is:unblocked cannot both hold", ErrValidation)
@@ -225,6 +235,7 @@ func (f *IssueFilter) Merge(q IssueFilter) error {
 		{&f.AssigneeID, q.AssigneeID, "assignee"},
 		{&f.ParentID, q.ParentID, "parent"},
 		{&f.Status, q.Status, "is:open/closed"},
+		{&f.Due, q.Due, "has:due/no:due"},
 	} {
 		if err := str(e.dst, e.v, e.name); err != nil {
 			return err
@@ -236,6 +247,7 @@ func (f *IssueFilter) Merge(q IssueFilter) error {
 		}
 		f.Priority, f.PriorityOp = q.Priority, q.PriorityOp
 	}
+	f.Overdue = f.Overdue || q.Overdue
 	f.Blocked = f.Blocked || q.Blocked
 	f.Unblocked = f.Unblocked || q.Unblocked
 	if f.Blocked && f.Unblocked {

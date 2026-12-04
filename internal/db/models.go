@@ -130,6 +130,7 @@ type Issue struct {
 	CreatorName       string         `json:"creator_name"`
 	CycleID           string         `json:"cycle_id,omitempty"`
 	CycleName         string         `json:"cycle_name,omitempty"`
+	DueDate           string         `json:"due_date,omitempty"` // YYYY-MM-DD, "" for none
 	Position          float64        `json:"position"`
 	Labels            []Label        `json:"labels"`
 	SubIssueCount     int            `json:"sub_issue_count"`
@@ -187,6 +188,7 @@ type CreateIssueInput struct {
 	Priority    int      `json:"priority"`
 	AssigneeID  string   `json:"assignee_id,omitempty"`
 	CycleID     string   `json:"cycle_id,omitempty"`
+	DueDate     string   `json:"due_date,omitempty"` // YYYY-MM-DD
 	LabelIDs    []string `json:"label_ids,omitempty"`
 }
 
@@ -222,6 +224,7 @@ type UpdateIssueInput struct {
 	Priority    *int      `json:"priority,omitempty"`
 	AssigneeID  *string   `json:"assignee_id,omitempty"`
 	CycleID     *string   `json:"cycle_id,omitempty"`
+	DueDate     *string   `json:"due_date,omitempty"` // YYYY-MM-DD, "" clears it
 	ParentID    *string   `json:"parent_id,omitempty"`
 	Position    *float64  `json:"position,omitempty"`
 	LabelIDs    *[]string `json:"label_ids,omitempty"`
@@ -239,6 +242,8 @@ type IssueFilter struct {
 	ParentID      string // "root" for top-level only, "any" for sub-issues only, ID or identifier, or "" for all
 	Status        string // "open" (not completed or canceled), "closed", or "" for all
 	Unblocked     bool   // only issues with no unfinished blockers
+	Overdue       bool   // only issues due before today that are not completed or canceled
+	Due           string // "any" for issues with a due date, "none" for those without, "" for all
 	Blocked       bool   // only issues with an unfinished blocker
 	LabelID       string
 	Labels        []string // issues must have every one of these (ID or name)
@@ -257,6 +262,7 @@ type ExportIssue struct {
 	StateCat    string          `json:"state_category"`
 	Priority    int             `json:"priority"`
 	CycleName   string          `json:"cycle_name,omitempty"`
+	DueDate     string          `json:"due_date,omitempty"`
 	Assignee    string          `json:"assignee,omitempty"` // email of the assignee
 	Labels      []string        `json:"labels,omitempty"`
 	Comments    []ExportComment `json:"comments,omitempty"`
