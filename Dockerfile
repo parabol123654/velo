@@ -25,9 +25,15 @@ FROM alpine:3.21
 LABEL org.opencontainers.image.source=https://github.com/parabol123654/velo
 LABEL org.opencontainers.image.description="Velo: a self-hosted issue tracker for small teams and their coding agents"
 LABEL org.opencontainers.image.licenses=MIT
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates \
+    && addgroup -S -g 10001 velo \
+    && adduser -S -D -H -u 10001 -G velo velo \
+    && mkdir /data && chown velo:velo /data
 WORKDIR /app
 COPY --from=go-builder /out/velo /usr/local/bin/velo
+# Not root: a new named volume takes /data's owner; a bind mount, or a volume
+# made by an older image (owned by root), needs chown 10001:10001 (README).
+USER velo
 VOLUME ["/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
