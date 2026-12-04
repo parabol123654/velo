@@ -48,8 +48,8 @@ func TestMCPDueDate(t *testing.T) {
 	for _, d := range toolDefinitions() {
 		if d["name"] == "list_issues" {
 			props := d["inputSchema"].(map[string]any)["properties"].(map[string]any)
-			if q, _ := props["query"].(map[string]any)["description"].(string); !strings.Contains(q, "is:overdue") || !strings.Contains(q, "has:due") {
-				t.Errorf("list_issues query description does not mention is:overdue and has:due: %s", q)
+			if q, _ := props["query"].(map[string]any)["description"].(string); !strings.Contains(q, "|overdue") || !strings.Contains(q, "has:parent|due") {
+				t.Errorf("list_issues query description does not mention overdue and has:due: %s", q)
 			}
 		}
 	}
