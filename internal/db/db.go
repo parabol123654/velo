@@ -78,6 +78,20 @@ func Open(dbPath string) (*Store, error) {
 	return s, nil
 }
 
+// Backup copies the database at dbPath to out (see BackupTo). It opens the
+// file read-only and never runs migrate, so a CLI newer than the running
+// server leaves the server's schema alone (SPEC.md, Invariant 3).
+func Backup(dbPath, out string) error {
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)", filepath.ToSlash(dbPath))
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("open sqlite: %w", err)
+	}
+	defer sqlDB.Close()
+	sqlDB.SetMaxOpenConns(1)
+	return (&Store{db: sqlDB}).BackupTo(out)
+}
+
 // BackupTo writes a consistent, compacted copy of the database to path
 // (which must not exist). Safe while the server is running.
 func (s *Store) BackupTo(path string) error {
