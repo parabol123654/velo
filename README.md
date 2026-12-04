@@ -114,7 +114,7 @@ Commits and pull requests that mention `DEV-42` get a comment on DEV-42. `Fixes`
 cp -r ./data/uploads backup-uploads/
 ```
 
-Don't copy `velo.db` alone while the server runs: recent writes may still be in `velo.db-wal`. To restore, stop Velo and put the backup in place as `data/velo.db`. In Docker: `docker exec <container> velo backup --data /data /data/backup.db`.
+Backup only reads the database and never upgrades its schema, so a newer `velo` binary can back up the data of an older running server. Don't copy `velo.db` alone while the server runs: recent writes may still be in `velo.db-wal`. To restore, stop Velo and put the backup in place as `data/velo.db`. In Docker: `docker exec <container> velo backup --data /data /data/backup.db`.
 
 Older versions kept uploads after their issue was deleted. `./velo uploads prune --data ./data` lists unused uploads older than a day; add `--apply` to delete them.
 

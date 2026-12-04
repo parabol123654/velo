@@ -922,12 +922,7 @@ func runBackup(args []string) error {
 	if _, err := os.Stat(dbPath); err != nil {
 		return fmt.Errorf("no database at %s: %w", dbPath, err)
 	}
-	st, err := db.Open(dbPath)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	if err := st.BackupTo(out); err != nil {
+	if err := db.Backup(dbPath, out); err != nil {
 		return err
 	}
 	fmt.Printf("Backed up %s to %s (uploads are files in %s; copy that folder too)\n",
