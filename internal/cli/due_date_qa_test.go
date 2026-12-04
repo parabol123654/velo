@@ -12,6 +12,7 @@ import (
 // the date, refused values (non-nil error, which main turns into exit 1),
 // and the JSON output.
 func TestQAIssueDueFlagEdges(t *testing.T) {
+	noSavedConfig(t)
 	st, url, tok := importServer(t)
 	run := func(args ...string) (string, error) {
 		t.Helper()

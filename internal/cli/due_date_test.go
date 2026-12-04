@@ -5,8 +5,22 @@ import (
 	"testing"
 )
 
+// noSavedConfig points the CLI's config lookup at an empty directory and
+// clears VELO_URL/VELO_TOKEN, so a test that forgets --url can never reach
+// the user's saved server and token.
+func noSavedConfig(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+	t.Setenv("VELO_URL", "")
+	t.Setenv("VELO_TOKEN", "")
+}
+
 // #5: --due on velo issue create and update; issue show prints it.
 func TestIssueDueFlag(t *testing.T) {
+	noSavedConfig(t)
 	st, url, tok := importServer(t)
 	run := func(args ...string) string {
 		t.Helper()
