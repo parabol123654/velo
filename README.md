@@ -32,9 +32,12 @@ make build && ./velo serve --data ./data
 With Docker (`linux/amd64` and `linux/arm64` images from v0.4.0 on; `latest` is the newest full release):
 
 ```bash
-docker run -d -p 8080:8080 -v "$(pwd)/data:/data" ghcr.io/parabol123654/velo:latest
+mkdir -p data
+docker run -d -p 8080:8080 --user "$(id -u):$(id -g)" -v "$(pwd)/data:/data" ghcr.io/parabol123654/velo:latest
 # or build it: docker build --build-arg VERSION=$(git describe --tags --always) -t velo .
 ```
+
+The image runs Velo as a user that is not root (`velo`, uid 10001). With `--user`, the files in `data/` belong to you; a named volume (`-v velo-data:/data`) needs no `--user`. Data made by an older image belongs to root, and Velo then stops with "attempt to write a readonly database": give it to the new owner once, with `sudo chown -R "$(id -u):$(id -g)" data` for a directory, or `docker run --rm --user 0 -v velo-data:/data --entrypoint chown ghcr.io/parabol123654/velo:latest -R 10001:10001 /data` for a named volume.
 
 Open http://localhost:8080 and create the admin account. Data lives in `data/velo.db` and `data/uploads/`. `--trust-proxy` and `--github-secret` can also be set with `VELO_TRUST_PROXY=1` and `VELO_GITHUB_WEBHOOK_SECRET`, which is handy in Docker.
 
