@@ -2,6 +2,16 @@ import React, { useRef, useState } from 'react';
 import { ImagePlus, Eye, Edit3 } from 'lucide-react';
 import { api } from '../api';
 
+const LOCAL = 'http://velo.invalid';
+
+function isSameOrigin(url: string): boolean {
+  try {
+    return new URL(url, LOCAL).origin === LOCAL;
+  } catch {
+    return false;
+  }
+}
+
 function renderInline(text: string): React.ReactNode[] {
   // Tokenize inline images ![alt](url), links [text](url), inline code `code`, bold **text**
   const pattern = /(!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g;
@@ -13,8 +23,9 @@ function renderInline(text: string): React.ReactNode[] {
       const alt = part.slice(2, sep);
       const url = part.slice(sep + 2, -1);
       // Only Velo's own paths display: a remote image would tell its host
-      // who viewed it (the CSP blocks it too). `//host` and `/\host` are remote.
-      if (/^\/[^/\\]/.test(url)) {
+      // who viewed it (the CSP blocks it too). Judge by the parsed URL, as the
+      // browser does: `//host`, `/\host` and `/<tab>/host` are all remote.
+      if (url.startsWith('/') && isSameOrigin(url)) {
         return (
           <a key={idx} href={url} target="_blank" rel="noreferrer" className="block my-2">
             <img

@@ -16,8 +16,9 @@ func TestCSPImagesSelfOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if got := resp.Header.Get("Content-Security-Policy"); !strings.Contains(got, "img-src 'self'") {
-			t.Errorf("GET %s: Content-Security-Policy = %q, want img-src 'self'", p, got)
+		got := resp.Header.Values("Content-Security-Policy")
+		if len(got) != 1 || !strings.Contains(got[0], "img-src 'self'") {
+			t.Errorf("GET %s: Content-Security-Policy = %q, want one policy with img-src 'self'", p, got)
 		}
 	}
 }
