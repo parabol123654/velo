@@ -189,3 +189,60 @@ func TestDueDateExportImport(t *testing.T) {
 		t.Fatal("a bundle with a bad due date created its project")
 	}
 }
+
+// The batch importer keeps due_date, and checks it before writing anything,
+// in a dry run too.
+func TestDueDateBatchImport(t *testing.T) {
+	st, admin := dueStore(t)
+	b := &ImportBatch{Source: "test", Issues: []ImportIssue{
+		{ExternalID: "X-1", Title: "dated", DueDate: "2026-12-31"},
+		{ExternalID: "X-2", Title: "undated"},
+	}}
+	if _, err := st.ImportIssues(admin, "DEV", b, false); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	issues, err := st.ListIssues(IssueFilter{ProjectRef: "DEV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range issues {
+		got[it.Title] = it.DueDate
+	}
+	if got["dated"] != "2026-12-31" || got["undated"] != "" {
+		t.Fatalf("imported due dates = %v", got)
+	}
+	bad := &ImportBatch{Source: "test", Issues: []ImportIssue{
+		{ExternalID: "Y-1", Title: "fine"},
+		{ExternalID: "Y-2", Title: "bad", DueDate: "2026-02-30"},
+	}}
+	for _, dry := range []bool{true, false} {
+		if _, err := st.ImportIssues(admin, "DEV", bad, dry); !errors.Is(err, ErrValidation) {
+			t.Fatalf("dry run %v, bad due_date: err = %v, want ErrValidation", dry, err)
+		}
+	}
+	if after, _ := st.ListIssues(IssueFilter{ProjectRef: "DEV"}); len(after) != 2 {
+		t.Fatalf("a batch with a bad due date wrote issues: %d now", len(after))
+	}
+}
+
+// An issue written before the column existed reads back without a due date.
+func TestMigrateOldIssueHasNoDueDate(t *testing.T) {
+	st, admin := dueStore(t)
+	if _, err := st.CreateIssue(admin, CreateIssueInput{ProjectRef: "DEV", Title: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`ALTER TABLE issues DROP COLUMN due_date`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	iss, err := st.GetIssue("DEV-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iss.DueDate != "" {
+		t.Fatalf("old issue due_date = %q, want none", iss.DueDate)
+	}
+}
