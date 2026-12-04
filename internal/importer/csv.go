@@ -125,6 +125,24 @@ func parseTime(v string) time.Time {
 	return time.Time{}
 }
 
+// dueDate reads a calendar date as written, YYYY-MM-DD, without
+// moving it to UTC; "" when v is empty or not a date it knows.
+func (n *notes) dueDate(column, v string) string {
+	v = strings.TrimSpace(v)
+	if i := strings.Index(v, " ("); i > 0 && strings.HasSuffix(v, ")") {
+		v = v[:i]
+	}
+	for _, layout := range timeLayouts {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.Format(time.DateOnly)
+		}
+	}
+	if v != "" {
+		n.add("date "+column, fmt.Sprintf("%s: dates like %q could not be read; those issues get no due date", column, v))
+	}
+	return ""
+}
+
 // notes collects warnings, each said once.
 type notes struct {
 	list []string
