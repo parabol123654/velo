@@ -26,7 +26,7 @@ func TestDueDateHTTP(t *testing.T) {
 	for len(ch) > 0 {
 		<-ch
 	}
-	c, b = call(t, "PATCH", base+"/api/issues/DEV-1", admin, `{"due_date":"2027-01-15"}`)
+	c, b = call(t, "PATCH", base+"/api/issues/DEV-2", admin, `{"due_date":"2027-01-15"}`)
 	if c != http.StatusOK || !strings.Contains(b, `"due_date":"2027-01-15"`) {
 		t.Fatalf("patch: %d %s", c, b)
 	}
@@ -46,14 +46,14 @@ func TestDueDateHTTP(t *testing.T) {
 			t.Fatal("no issue.updated event after setting a due date")
 		}
 	}
-	if c, b := call(t, "PATCH", base+"/api/issues/DEV-1", admin, `{"due_date":"soon"}`); c != http.StatusBadRequest {
+	if c, b := call(t, "PATCH", base+"/api/issues/DEV-2", admin, `{"due_date":"soon"}`); c != http.StatusBadRequest {
 		t.Fatalf("patch with bad date: %d %s", c, b)
 	}
-	c, b = call(t, "PATCH", base+"/api/issues/DEV-1", admin, `{"due_date":""}`)
+	c, b = call(t, "PATCH", base+"/api/issues/DEV-2", admin, `{"due_date":""}`)
 	if c != http.StatusOK || strings.Contains(b, `"due_date"`) {
 		t.Fatalf("clear: %d %s", c, b)
 	}
-	c, b = call(t, "GET", base+"/api/issues/DEV-1?detail=1", admin, "")
+	c, b = call(t, "GET", base+"/api/issues/DEV-2?detail=1", admin, "")
 	if c != http.StatusOK || !strings.Contains(b, `"field":"due_date","old_value":"2026-12-31","new_value":"2027-01-15"`) {
 		t.Fatalf("activity for the due date missing: %d %s", c, b)
 	}

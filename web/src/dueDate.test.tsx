@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import type { Issue } from './api';
 import { isOverdue, localToday } from './due';
+import { describeActivity } from './api';
 
 const me = { id: 'u1', email: 'me@velo.dev', name: 'Me', role: 'admin', created_at: '' };
 const project = { id: 'p1', key: 'DEV', name: 'Dev', description: '', issue_seq: 3, issue_count: 3, open_issue_count: 3, created_at: '' };
@@ -93,6 +94,14 @@ describe('isOverdue', () => {
   });
   it('localToday is the local date as YYYY-MM-DD', () => {
     expect(localToday(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+  });
+});
+
+describe('due date activity', () => {
+  it('reads as a due date change', () => {
+    expect(describeActivity({ action: 'updated', field: 'due_date', old_value: '', new_value: '2026-12-31' })).toBe(
+      'changed due date from "none" to "2026-12-31"'
+    );
   });
 });
 
