@@ -87,7 +87,24 @@ func fileURI(path string) string {
 // file read-only and never runs migrate, so a CLI newer than the running
 // server leaves the server's schema alone (SPEC.md, Invariant 3).
 func Backup(dbPath, out string) error {
-	dsn := fileURI(dbPath) + "?mode=ro&_pragma=busy_timeout(5000)"
+	err := backupFrom(fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)", out)
+	if err == nil || errors.Is(err, ErrConflict) {
+		return err
+	}
+	// A read-only connection to a WAL database still creates -shm, which
+	// fails in a directory it cannot write. With no -wal file there, the
+	// main file holds every write and no writer can start (it would need
+	// to create -wal too), so reading it as immutable is safe.
+	if _, statErr := os.Stat(dbPath + "-wal"); !os.IsNotExist(statErr) {
+		return err
+	}
+	if backupFrom(fileURI(dbPath)+"?mode=ro&immutable=1", out) == nil {
+		return nil
+	}
+	return err
+}
+
+func backupFrom(dsn, out string) error {
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("open sqlite: %w", err)
@@ -103,7 +120,8 @@ func (s *Store) BackupTo(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%w: %s already exists", ErrConflict, path)
 	}
-	_, err := s.db.Exec(`VACUUM INTO ?`, path)
+	// As a URI, so a name such as "file:b.db" is the file's literal name.
+	_, err := s.db.Exec(`VACUUM INTO ?`, fileURI(path))
 	return err
 }
 
