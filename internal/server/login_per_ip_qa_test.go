@@ -48,7 +48,8 @@ func TestQAPeerSprayNeverLocksOwner(t *testing.T) {
 			srv := qaPeerSetupAdmin(t)
 			ownerIP := tc.owner[:strings.LastIndex(tc.owner, ":")]
 			ownerIP = strings.Trim(ownerIP, "[]")
-			attackers := []string{"198.51.100.7", "2001:db8::6", "2001:db8::5:0", "::ffff:198.51.100.8"}
+			// IPv6 attackers in /64s of their own: one /64 is one client.
+			attackers := []string{"198.51.100.7", "2001:db8:0:6::6", "2001:db8:0:7::5:0", "::ffff:198.51.100.8"}
 			for _, a := range attackers {
 				for i := 0; i < 5; i++ {
 					// a new source port each time: still the same peer
