@@ -28,7 +28,6 @@ import {
   getPriorityMeta,
   Issue,
   Label,
-  PRIORITIES,
   Project,
   queryFilterParams,
   SavedFilter,
@@ -38,7 +37,9 @@ import {
 import { AuthScreen } from './components/AuthScreen';
 import { CommandPalette } from './components/CommandPalette';
 import { IssueDrawer } from './components/IssueDrawer';
-import { MarkdownEditor } from './components/Markdown';
+import { CyclesView } from './components/CyclesView';
+import { NewIssueModal } from './components/NewIssueModal';
+import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { DueBadge } from './components/DueBadge';
 import { applyEvent, LiveEvent } from './live';
@@ -972,99 +973,19 @@ export function App() {
             )}
 
             {view === 'cycles' && (
-              <div className="flex-1 overflow-y-auto p-6 max-w-4xl space-y-6">
-                <form
-                  onSubmit={handleCreateCycle}
-                  className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 flex flex-wrap items-end gap-3"
-                >
-                  <div className="flex-1 min-w-48">
-                    <label className="block text-xs text-zinc-400 mb-1">Sprint / Cycle Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={cycleName}
-                      onChange={(e) => setCycleName(e.target.value)}
-                      placeholder="Sprint 1 — Core MVP"
-                      className="w-full px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-zinc-400 mb-1">Start Date</label>
-                    <input
-                      type="date"
-                      value={cycleStart}
-                      onChange={(e) => setCycleStart(e.target.value)}
-                      className="px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-zinc-400 mb-1">End Date</label>
-                    <input
-                      type="date"
-                      value={cycleEnd}
-                      onChange={(e) => setCycleEnd(e.target.value)}
-                      className="px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
-                  >
-                    + Create Cycle
-                  </button>
-                </form>
-
-                <div className="grid gap-3">
-                  {cycles.length === 0 ? (
-                    <p className="text-xs text-zinc-400">No cycles created yet.</p>
-                  ) : (
-                    cycles.map((c) => {
-                      const pct = c.issue_count > 0 ? Math.round((c.completed_count / c.issue_count) * 100) : 0;
-                      return (
-                        <div
-                          key={c.id}
-                          className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 flex items-center justify-between gap-4"
-                        >
-                          <div className="space-y-1 min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-sm">{c.name}</span>
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-500 capitalize">
-                                {c.status}
-                              </span>
-                            </div>
-                            <p className="text-xs text-zinc-400">
-                              {c.start_date || '—'} → {c.end_date || '—'} • {c.completed_count}/{c.issue_count} completed ({pct}%)
-                            </p>
-                            <div className="w-full max-w-xs h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-                              <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => {
-                              setFilterCycle(c.id);
-                              setView('board');
-                            }}
-                            className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                          >
-                            Open Board →
-                          </button>
-                          <button
-                            title="Delete cycle (its issues stay)"
-                            onClick={() => {
-                              if (!confirm(`Delete cycle ${c.name}? Its issues stay, without a cycle.`)) return;
-                              if (filterCycle === c.id) setFilterCycle('');
-                              void api.deleteCycle(c.id);
-                            }}
-                            className="p-1.5 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
+              <CyclesView
+                cycles={cycles}
+                cycleName={cycleName}
+                setCycleName={setCycleName}
+                cycleStart={cycleStart}
+                setCycleStart={setCycleStart}
+                cycleEnd={cycleEnd}
+                setCycleEnd={setCycleEnd}
+                handleCreateCycle={handleCreateCycle}
+                filterCycle={filterCycle}
+                setFilterCycle={setFilterCycle}
+                onOpenBoard={() => setView('board')}
+              />
             )}
           </>
         )}
@@ -1072,166 +993,39 @@ export function App() {
 
       {/* Quick Create Project Modal */}
       {newProjectOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-          onClick={() => setNewProjectOpen(false)}
-        >
-          <form
-            onSubmit={handleCreateProject}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-2xl space-y-4"
-          >
-            <h3 className="text-base font-semibold">Create Project</h3>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Key Prefix (2–10 chars, e.g. DEV)</label>
-              <input
-                autoFocus
-                required
-                maxLength={10}
-                value={projKey}
-                onChange={(e) => setProjKey(e.target.value.toUpperCase())}
-                placeholder="DEV"
-                className="w-full px-3 py-2 rounded-lg text-sm font-mono border border-zinc-300 dark:border-zinc-700 bg-transparent"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Project Name</label>
-              <input
-                required
-                value={projName}
-                onChange={(e) => setProjName(e.target.value)}
-                placeholder="Core Engineering"
-                className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Description (optional)</label>
-              <input
-                value={projDesc}
-                onChange={(e) => setProjDesc(e.target.value)}
-                placeholder="Issues, bugs & sprints"
-                className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setNewProjectOpen(false)}
-                className="px-3 py-1.5 rounded-lg text-xs text-zinc-500 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
-              >
-                Create Project
-              </button>
-            </div>
-          </form>
-        </div>
+        <NewProjectModal
+          projKey={projKey}
+          setProjKey={setProjKey}
+          projName={projName}
+          setProjName={setProjName}
+          projDesc={projDesc}
+          setProjDesc={setProjDesc}
+          handleCreateProject={handleCreateProject}
+          setNewProjectOpen={setNewProjectOpen}
+        />
       )}
 
       {/* Quick Create Issue Modal */}
       {newIssueOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-          onClick={() => setNewIssueOpen(false)}
-        >
-          <form
-            onSubmit={handleCreateIssue}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
-                {activeKey} • New Issue
-              </span>
-              <span className="text-[11px] text-zinc-400">Ctrl+Enter to save</span>
-            </div>
-            <input
-              autoFocus
-              required
-              value={issTitle}
-              onChange={(e) => setIssTitle(e.target.value)}
-              placeholder="Issue title..."
-              className="w-full text-base font-medium bg-transparent border-b border-zinc-200 dark:border-zinc-800 pb-2 focus:outline-none focus:border-indigo-500"
-            />
-            <MarkdownEditor
-              value={issDesc}
-              onChange={setIssDesc}
-              rows={4}
-              onSubmitShortcut={() => {
-                if (issTitle.trim()) {
-                  void handleCreateIssue({ preventDefault: () => {} } as React.FormEvent);
-                }
-              }}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2">
-                <select
-                  value={issPrio}
-                  onChange={(e) => setIssPrio(Number(e.target.value))}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                >
-                  {PRIORITIES.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={issAssignee}
-                  onChange={(e) => setIssAssignee(e.target.value)}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                >
-                  <option value="">Unassigned</option>
-                  {assignableUsers(users, issAssignee).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={issCycle}
-                  onChange={(e) => setIssCycle(e.target.value)}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                >
-                  <option value="">No cycle</option>
-                  {cycles.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  aria-label="Due date"
-                  title="Due date"
-                  value={issDue}
-                  onChange={(e) => setIssDue(e.target.value)}
-                  className="text-xs px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNewIssueOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs text-zinc-500 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
-                >
-                  Create Issue
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
+        <NewIssueModal
+          activeKey={activeKey}
+          users={users}
+          cycles={cycles}
+          issTitle={issTitle}
+          setIssTitle={setIssTitle}
+          issDesc={issDesc}
+          setIssDesc={setIssDesc}
+          issPrio={issPrio}
+          setIssPrio={setIssPrio}
+          issAssignee={issAssignee}
+          setIssAssignee={setIssAssignee}
+          issCycle={issCycle}
+          setIssCycle={setIssCycle}
+          issDue={issDue}
+          setIssDue={setIssDue}
+          handleCreateIssue={handleCreateIssue}
+          setNewIssueOpen={setNewIssueOpen}
+        />
       )}
 
       <IssueDrawer
