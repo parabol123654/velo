@@ -373,34 +373,34 @@ func priorityName(p int) string {
 
 func runIssue(args []string) error {
 	if len(args) == 0 || args[0] == "list" {
-		return issueList(args)
+		return runIssueList(args)
 	}
 	switch args[0] {
 	case "show", "get":
-		return issueShow(args)
+		return runIssueShow(args)
 	case "create":
-		return issueCreate(args)
+		return runIssueCreate(args)
 	case "update":
-		return issueUpdate(args)
+		return runIssueUpdate(args)
 	case "next":
-		return issueNext(args)
+		return runIssueNext(args)
 	case "claim":
-		return issueClaim(args)
+		return runIssueClaim(args)
 	case "check":
-		return issueCheck(args)
+		return runIssueCheck(args)
 	case "link":
-		return issueLink(args)
+		return runIssueLink(args)
 	case "unlink":
-		return issueUnlink(args)
+		return runIssueUnlink(args)
 	case "delete":
-		return issueDelete(args)
+		return runIssueDelete(args)
 	case "comment":
-		return issueComment(args)
+		return runIssueComment(args)
 	}
 	return fmt.Errorf("unknown issue subcommand %q", args[0])
 }
 
-func issueList(args []string) error {
+func runIssueList(args []string) error {
 	fs := flag.NewFlagSet("issue list", flag.ContinueOnError)
 	project := fs.String("project", "", "Filter by project key (e.g. DEV)")
 	state := fs.String("state", "", "Filter by state name")
@@ -453,7 +453,7 @@ func issueList(args []string) error {
 	return tw.Flush()
 }
 
-func issueShow(args []string) error {
+func runIssueShow(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue show <KEY-N>")
 	}
@@ -525,7 +525,7 @@ func issueShow(args []string) error {
 	return nil
 }
 
-func issueCreate(args []string) error {
+func runIssueCreate(args []string) error {
 	fs := flag.NewFlagSet("issue create", flag.ContinueOnError)
 	project := fs.String("project", "", "Project key (required)")
 	title := fs.String("title", "", "Issue title (required)")
@@ -560,7 +560,7 @@ func issueCreate(args []string) error {
 	return nil
 }
 
-func issueUpdate(args []string) error {
+func runIssueUpdate(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue update <KEY-N> [--state ...] [--priority ...] [--title ...] [--desc ...] [--assignee ...] [--cycle ...] [--parent ...] [--label ...]")
 	}
@@ -610,7 +610,7 @@ func issueUpdate(args []string) error {
 	return nil
 }
 
-func issueNext(args []string) error {
+func runIssueNext(args []string) error {
 	fs := flag.NewFlagSet("issue next", flag.ContinueOnError)
 	project := fs.String("project", "", "Project key")
 	label := fs.String("label", "", "Label name, e.g. agent")
@@ -631,7 +631,7 @@ func issueNext(args []string) error {
 	return nil
 }
 
-func issueClaim(args []string) error {
+func runIssueClaim(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue claim <KEY-N>")
 	}
@@ -649,7 +649,7 @@ func issueClaim(args []string) error {
 	return nil
 }
 
-func issueCheck(args []string) error {
+func runIssueCheck(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue check <KEY-N> [ITEM TEXT] [--index N] [--uncheck]")
 	}
@@ -670,7 +670,7 @@ func issueCheck(args []string) error {
 	return nil
 }
 
-func issueLink(args []string) error {
+func runIssueLink(args []string) error {
 	if len(args) < 4 {
 		return fmt.Errorf("usage: velo issue link <KEY-N> <blocks|blocked_by|relates|duplicates|duplicated_by> <KEY-M>")
 	}
@@ -687,7 +687,7 @@ func issueLink(args []string) error {
 	return nil
 }
 
-func issueUnlink(args []string) error {
+func runIssueUnlink(args []string) error {
 	if len(args) < 3 {
 		return fmt.Errorf("usage: velo issue unlink <KEY-N> <KEY-M>")
 	}
@@ -704,7 +704,7 @@ func issueUnlink(args []string) error {
 	return nil
 }
 
-func issueDelete(args []string) error {
+func runIssueDelete(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue delete <KEY-N>")
 	}
@@ -721,7 +721,7 @@ func issueDelete(args []string) error {
 	return nil
 }
 
-func issueComment(args []string) error {
+func runIssueComment(args []string) error {
 	if len(args) < 3 {
 		return fmt.Errorf("usage: velo issue comment <KEY-N> <BODY>")
 	}
