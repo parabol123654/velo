@@ -138,6 +138,7 @@ func runCommand(ctx context.Context, cfg Config, ref, prompt string, log io.Writ
 	argv, viaStdin := buildArgv(cfg.Cmd, prompt, ref)
 	c := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	c.Dir = cfg.Dir
+	killGroupOnCancel(c)
 	c.Env = append(os.Environ(), "VELO_URL="+cfg.URL, "VELO_TOKEN="+cfg.Token, "VELO_ISSUE="+ref)
 	if viaStdin {
 		c.Stdin = strings.NewReader(prompt)
