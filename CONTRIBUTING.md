@@ -62,9 +62,11 @@ Steps:
 1. Pick a commit on `main` whose CI is green. The release workflow builds but does not run tests.
 2. Check that README.md and SPEC.md describe that commit, including text that names the new version.
 3. Tag and push: `git tag -a v0.4.0 -m v0.4.0 && git push origin v0.4.0`.
-4. `.github/workflows/release.yml` then builds the binaries (Linux, macOS, Windows), attaches them to a GitHub release, and publishes the `linux/amd64` and `linux/arm64` image to `ghcr.io/parabol123654/velo` with the tag (and `latest` for a full release).
-5. Check the result: the release has five binaries, write its notes (what changed, upgrade steps if any), and `docker run --rm --entrypoint velo ghcr.io/parabol123654/velo:v0.4.0 version` prints the tag.
+4. `.github/workflows/release.yml` then builds the binaries (Linux, macOS, Windows), attaches them and a SHA-256 `checksums.txt` to a GitHub release, and publishes the `linux/amd64` and `linux/arm64` image to `ghcr.io/parabol123654/velo` with the tag (and `latest` for a full release).
+5. Check the result: the release has five binaries and `checksums.txt`, write its notes (what changed, upgrade steps if any), and `docker run --rm --entrypoint velo ghcr.io/parabol123654/velo:v0.4.0 version` prints the tag.
 6. In a follow-up PR, tidy Next and Known gaps in SPEC.md.
+
+The actions in `release.yml` are pinned by commit SHA, with the version in a comment. To update one, resolve the new tag (`gh api repos/<owner>/<action>/git/ref/tags/<tag>`, following an annotated tag to its commit) and change the SHA and the comment together.
 
 ## License
 
