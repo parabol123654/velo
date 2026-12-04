@@ -50,6 +50,7 @@ export function IssueDrawer({
   // A date input fires a change per digit of the year (0002-, 0020-, ...),
   // so each change must not go to the server.
   const [dueDraft, setDueDraft] = useState<string | null>(null);
+  const dueSending = useRef<string | null>(null); // the date a save is sending now
   const [subTitle, setSubTitle] = useState('');
   const [commentBody, setCommentBody] = useState('');
   const [editingComment, setEditingComment] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export function IssueDrawer({
     setEditingTitle(false);
     setEditingDesc(false);
     setDueDraft(null);
+    dueSending.current = null;
     setChecklistError('');
     void loadDetail(issueRef);
   }, [issueRef]);
@@ -108,10 +110,27 @@ export function IssueDrawer({
 
   if (!issueRef || !issue) return null;
 
-  const saveDue = () => {
+  // The draft stays in the field until the save is done, and stays there if
+  // it fails, so the date typed is neither replaced by the old one meanwhile
+  // nor lost.
+  const saveDue = async () => {
     const d = dueDraft;
-    setDueDraft(null);
-    if (d !== null && d !== (issue.due_date ?? '')) void patchField({ due_date: d });
+    if (d === null) return;
+    if (d === (issue.due_date ?? '')) {
+      setDueDraft(null);
+      return;
+    }
+    if (dueSending.current === d) return; // Enter, then blur: already on its way
+    const ref = openRef.current;
+    dueSending.current = d;
+    try {
+      await patchField({ due_date: d });
+    } catch {
+      return;
+    } finally {
+      if (dueSending.current === d) dueSending.current = null;
+    }
+    if (openRef.current === ref) setDueDraft((cur) => (cur === d ? null : cur));
   };
 
   // A reply for an issue that is no longer open is dropped: a blur-save of
@@ -357,11 +376,11 @@ export function IssueDrawer({
                 type="date"
                 value={dueDraft ?? issue.due_date ?? ''}
                 onChange={(e) => setDueDraft(e.target.value)}
-                onBlur={saveDue}
+                onBlur={() => void saveDue()}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    saveDue();
+                    void saveDue();
                   }
                 }}
                 className={`w-full px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 ${
