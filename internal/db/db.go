@@ -87,21 +87,7 @@ func fileURI(path string) string {
 // file read-only and never runs migrate, so a CLI newer than the running
 // server leaves the server's schema alone (SPEC.md, Invariant 3).
 func Backup(dbPath, out string) error {
-	err := backupFrom(fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)", out)
-	if err == nil || errors.Is(err, ErrConflict) {
-		return err
-	}
-	// A read-only connection to a WAL database still creates -shm, which
-	// fails in a directory it cannot write. With no -wal file there, the
-	// main file holds every write and no writer can start (it would need
-	// to create -wal too), so reading it as immutable is safe.
-	if _, statErr := os.Stat(dbPath + "-wal"); !os.IsNotExist(statErr) {
-		return err
-	}
-	if backupFrom(fileURI(dbPath)+"?mode=ro&immutable=1", out) == nil {
-		return nil
-	}
-	return err
+	return backupFrom(fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)", out)
 }
 
 func backupFrom(dsn, out string) error {
