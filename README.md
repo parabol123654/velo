@@ -33,11 +33,13 @@ make build && ./velo serve --data ./data
 With Docker (`linux/amd64` and `linux/arm64` images from v0.4.0 on; `latest` is the newest full release):
 
 ```bash
-docker run -d -p 8080:8080 -v "$(pwd)/data:/data" ghcr.io/parabol123654/velo:latest
+docker run -d -p 8080:8080 -v velo-data:/data ghcr.io/parabol123654/velo:latest
 # or build it: docker build --build-arg VERSION=$(git describe --tags --always) -t velo .
 ```
 
-Open http://localhost:8080 and create the admin account. Data lives in `data/velo.db` and `data/uploads/`. `--trust-proxy` and `--github-secret` can also be set with `VELO_TRUST_PROXY=1` and `VELO_GITHUB_WEBHOOK_SECRET`, which is handy in Docker.
+The image runs Velo as a user that is not root (`velo`, uid 10001), which owns the named volume `velo-data`. To keep the data in a directory instead, create it first and run as yourself: `mkdir -p data` and add `--user "$(id -u):$(id -g)" -v "$(pwd)/data:/data"` in place of `-v velo-data:/data`; in a root shell, run `chown 10001:10001 data` and leave out `--user`, or Velo runs as root again. A data directory Velo cannot open stops it with "unable to open database file" (Docker made it as root because it did not exist: create it, or chown it). Data made by an older image belongs to root, and Velo then stops with "attempt to write a readonly database": give it to the new owner once, with `sudo chown -R "$(id -u):$(id -g)" data` for a directory, or `docker run --rm --user 0 -v velo-data:/data --entrypoint chown ghcr.io/parabol123654/velo:latest -R 10001:10001 /data` for a named volume. With `--user`, the container has no home directory for `velo login`: pass `-e HOME=/tmp` to `docker exec`, or give `--url` and `--token` to each command.
+
+Open http://localhost:8080 and create the admin account. Data lives in `velo.db` and `uploads/` in the data directory (`/data` in the container). `--trust-proxy` and `--github-secret` can also be set with `VELO_TRUST_PROXY=1` and `VELO_GITHUB_WEBHOOK_SECRET`, which is handy in Docker.
 
 **Behind a reverse proxy** that terminates HTTPS, add `--trust-proxy`: the session cookie becomes `Secure` and failed logins are counted per client. The proxy must set `X-Forwarded-Proto` and `X-Forwarded-For` (Caddy does; in nginx, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Leave it off when clients reach Velo directly, since anyone can send these headers. Details: [SPEC.md](./SPEC.md#accounts-and-access).
 
@@ -86,6 +88,8 @@ Give each agent its own API token (Settings), limited to the projects it works o
   }
 }
 ```
+
+`delete_issue` is off by default, since deletion is permanent and an agent can be talked into it by text in an issue; add `"--allow-delete"` to `args` to turn it on.
 
 A typical loop: `next_issue` → `claim_issue` → work → `check_item` per acceptance criterion → `add_comment` → `update_issue` to In Review. The `work_on_issue` prompt walks an agent through it. Tools, resources and prompts: [SPEC.md](./SPEC.md#integrations).
 

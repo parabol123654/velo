@@ -90,6 +90,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
+	// Images load only from Velo, so a remote image in Markdown cannot report
+	// who viewed it. Attachments replace this with their own policy.
+	h.Set("Content-Security-Policy", "img-src 'self'")
 	// A browser write from another site could ride on the session cookie
 	// (CSRF). Only a Bearer header replaces the cookie (authenticateRequest),
 	// and a browser never adds one by itself, so every other request is

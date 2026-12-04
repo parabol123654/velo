@@ -43,7 +43,7 @@ func TestQATimelineMCPIssueResourceWriteOrder(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_issue","arguments":{}}}`,
 	}
 	var out bytes.Buffer
-	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api); err != nil {
+	if err := ServeStdio(strings.NewReader(strings.Join(requests, "\n")+"\n"), &out, api, true); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

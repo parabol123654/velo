@@ -35,9 +35,8 @@ jobs:
       - name: Build
         run: docker build --build-arg VERSION=ci -t velo .
       - name: Start
-        run: |
-          mkdir -p "$RUNNER_TEMP/data"
-          docker run -d --name velo -p 8080:8080 -v "$RUNNER_TEMP/data:/data" velo
+        # A named volume: it takes the owner of the image's /data (the velo user).
+        run: docker run -d --name velo -p 8080:8080 -v velo-data:/data velo
       - name: Healthy, then unhealthy when the server stops answering
         run: |
           # wait_for STATUS SECONDS: poll the container's health status.
@@ -53,7 +52,10 @@ jobs:
           wait_for healthy 90
           curl -fsS http://127.0.0.1:8080/api/health
           docker exec velo velo version
-          ls "$RUNNER_TEMP/data"
+          docker exec velo ls -l /data
+          # Velo runs as a user that is not root.
+          uid="$(docker exec velo id -u)"
+          echo "uid $uid"; [ "$uid" != 0 ]
           # The server is PID 1, so killing it would stop the container;
           # SIGSTOP freezes it while the container keeps running.
           docker kill --signal STOP velo
