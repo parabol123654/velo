@@ -59,10 +59,8 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("create db directory: %w", err)
 	}
 
-	dsn := fmt.Sprintf(
-		"file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-		filepath.ToSlash(dbPath),
-	)
+	dsn := fileURI(dbPath) +
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -90,13 +88,38 @@ func Open(dbPath string) (*Store, error) {
 	return s, nil
 }
 
+// fileURI turns a path into an SQLite file: URI. '%', '?' and '#' are URI
+// syntax there, so a path holding them is escaped; otherwise SQLite would
+// cut it short and drop the parameters that follow.
+func fileURI(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(filepath.ToSlash(path))
+}
+
+// Backup copies the database at dbPath to out (see BackupTo). It opens the
+// file read-only and never runs migrate, so a CLI newer than the running
+// server leaves the server's schema alone (SPEC.md, Invariant 3).
+func Backup(dbPath, out string) error {
+	return backupFrom(fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)", out)
+}
+
+func backupFrom(dsn, out string) error {
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("open sqlite: %w", err)
+	}
+	defer sqlDB.Close()
+	sqlDB.SetMaxOpenConns(1)
+	return (&Store{db: sqlDB}).BackupTo(out)
+}
+
 // BackupTo writes a consistent, compacted copy of the database to path
 // (which must not exist). Safe while the server is running.
 func (s *Store) BackupTo(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%w: %s already exists", ErrConflict, path)
 	}
-	_, err := s.db.Exec(`VACUUM INTO ?`, path)
+	// As a URI, so a name such as "file:b.db" is the file's literal name.
+	_, err := s.db.Exec(`VACUUM INTO ?`, fileURI(path))
 	return err
 }
 
