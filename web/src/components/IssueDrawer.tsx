@@ -114,10 +114,15 @@ export function IssueDrawer({
     if (d !== null && d !== (issue.due_date ?? '')) void patchField({ due_date: d });
   };
 
+  // A reply for an issue that is no longer open is dropped: a blur-save of
+  // the due date can answer after another issue was opened (as in checkItem).
   const patchField = async (patch: Record<string, unknown>) => {
+    const ref = openRef.current;
     const updated = await api.updateIssue(issue.identifier, patch);
+    if (openRef.current !== ref) return;
     setIssue(updated);
     const d = await api.getIssueDetail(updated.identifier);
+    if (openRef.current !== ref) return;
     setActivities(d.activities);
   };
 
