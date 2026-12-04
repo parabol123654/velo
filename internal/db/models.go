@@ -244,6 +244,7 @@ type IssueFilter struct {
 	Labels        []string // issues must have every one of these (ID or name)
 	Query         string   // free text for FTS
 	Limit         int
+	NoDescription bool // leave descriptions out (empty), for lists that do not show them
 }
 
 type ExportIssue struct {

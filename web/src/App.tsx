@@ -159,7 +159,7 @@ export function App() {
     activeKeyRef.current = targetKey;
     const [bundle, projIssues] = await Promise.all([
       api.getProjectBundle(targetKey),
-      api.listIssues({ project: targetKey }),
+      api.listIssues({ project: targetKey, summary: '1' }), // the drawer loads descriptions
     ]);
     if (seq !== loadSeq.current) return;
     setStates(bundle.states);
@@ -271,7 +271,7 @@ export function App() {
     let stale = false;
     const timer = setTimeout(() => {
       api
-        .listIssues(params)
+        .listIssues({ ...params, summary: '1' }) // only the IDs are used
         .then((res) => {
           if (stale) return;
           setQueryMatch({ key: activeKey, query, ids: new Set(res.map((it) => it.id)) });
