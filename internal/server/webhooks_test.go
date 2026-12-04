@@ -441,3 +441,52 @@ func TestWebhookSlowHookDoesNotBlockOthers(t *testing.T) {
 		}
 	}
 }
+
+// Deleting a project removes its webhooks from the delivery side too.
+func TestWebhookGoesWithProject(t *testing.T) {
+	ts, srv, admin := webhookServer(t)
+	call(t, "POST", ts.URL+"/api/projects", admin, `{"key":"DEV","name":"Dev"}`)
+	rs, got := receiver(t, ok200)
+	h := createHook(t, ts, admin, fmt.Sprintf(`{"url":%q,"project":"DEV"}`, rs.URL))
+	call(t, "POST", ts.URL+"/api/issues", admin, `{"project_ref":"DEV","title":"t"}`)
+	next(t, got) // the webhook's worker is running
+	if c, b := call(t, "DELETE", ts.URL+"/api/projects/DEV", admin, ""); c != http.StatusOK {
+		t.Fatalf("delete project: %d %s", c, b)
+	}
+	srv.webhooks.mu.Lock()
+	_, queued := srv.webhooks.queues[h.ID]
+	srv.webhooks.mu.Unlock()
+	if srv.webhooks.target(h.ID) != nil || queued {
+		t.Fatal("a deleted project's webhook is still a delivery target")
+	}
+}
+
+// Concurrent changes leave the cached list equal to the database.
+func TestWebhookConcurrentReload(t *testing.T) {
+	ts, srv, admin := webhookServer(t)
+	var ids []string
+	for i := 0; i < 4; i++ {
+		ids = append(ids, createHook(t, ts, admin, fmt.Sprintf(`{"url":"http://127.0.0.1:1/h%d"}`, i)).ID)
+	}
+	for round := 0; round < 20; round++ {
+		var wg sync.WaitGroup
+		for i := 0; i < 16; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				call(t, "PATCH", ts.URL+"/api/webhooks/"+ids[i%len(ids)], admin, fmt.Sprintf(`{"enabled":%v}`, (i+round)%3 != 0))
+			}(i)
+		}
+		wg.Wait()
+		want, err := srv.store.WebhookTargets()
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.webhooks.mu.Lock()
+		cached := srv.webhooks.targets
+		srv.webhooks.mu.Unlock()
+		if fmt.Sprint(cached) != fmt.Sprint(want) {
+			t.Fatalf("round %d: cached targets %v, database %v", round, cached, want)
+		}
+	}
+}
