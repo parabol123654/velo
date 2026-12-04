@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Gap 9: a project with 40k issues lists with labels; hydrateLabels must not
+// Gap 9: a project with 33k issues lists with labels; hydrateLabels must not
 // build one placeholder per issue (SQLite refuses above about 32k).
 func TestListIssuesManyWithLabels(t *testing.T) {
 	st := newTestStore(t)
@@ -24,7 +24,7 @@ func TestListIssuesManyWithLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const n = 40000
+	const n = 33000 // just over SQLite's 32766 variables; smaller keeps -race fast
 	tx, err := st.DB().Begin()
 	if err != nil {
 		t.Fatal(err)
