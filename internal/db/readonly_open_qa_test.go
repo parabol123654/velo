@@ -3,6 +3,7 @@ package db
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,7 +39,11 @@ func TestOpenRefusesUnwritableDatabaseWithWAL(t *testing.T) {
 
 	st2, err := Open(filepath.Join(dir, "velo.db"))
 	if err != nil {
-		return // refused: the operator sees the error at start
+		// Refused: the operator sees the error at start, naming the cause.
+		if !strings.Contains(err.Error(), "readonly") {
+			t.Fatalf("refused for another reason: %v", err)
+		}
+		return
 	}
 	defer st2.Close()
 	_, werr := st2.CreateProject("QA", "QA", "")
