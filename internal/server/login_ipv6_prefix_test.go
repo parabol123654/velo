@@ -57,3 +57,18 @@ func TestLoginLimitZonedPeerCountedBy64(t *testing.T) {
 		t.Fatalf("new link-local address after 5 failures in its /64: %d, want 429", c)
 	}
 }
+
+// Behind a NAT64 translator (64:ff9b::/96) each IPv4 client keeps its own
+// counter: the /64 would put every IPv4 user in one.
+func TestLoginLimitNAT64ByIPv4(t *testing.T) {
+	srv := qaPeerSetupAdmin(t)
+	for i := 0; i < 5; i++ {
+		qaServe(srv, "/api/auth/login", "[64:ff9b::192.0.2.1]:4000", `{"email":"admin@velo.dev","password":"wrong"}`)
+	}
+	if c := qaServe(srv, "/api/auth/login", "[64:ff9b::198.51.100.7]:4000", qaAdminCreds).Code; c != http.StatusOK {
+		t.Fatalf("another IPv4 client through NAT64: %d, want 200", c)
+	}
+	if c := qaServe(srv, "/api/auth/login", "192.0.2.1:4000", qaAdminCreds).Code; c != http.StatusTooManyRequests {
+		t.Fatalf("the same IPv4 client without NAT64: %d, want 429", c)
+	}
+}

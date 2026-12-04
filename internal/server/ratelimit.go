@@ -119,6 +119,10 @@ func (l *loginLimiter) pruneLocked(now time.Time) {
 // client and could be forged to escape the limit. An IPv6 client is counted
 // by its /64, which one host usually owns whole, so new addresses in it do
 // not reset the count; an IPv4 client (an IPv4-mapped one included) by address.
+// nat64 is the well-known NAT64 prefix (RFC 6052); its last 32 bits are an
+// IPv4 client's address.
+var nat64 = &net.IPNet{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)}
+
 func (s *Server) loginKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -138,6 +142,8 @@ func (s *Server) loginKey(r *http.Request) string {
 		return "ip:" + host
 	case ip.To4() != nil:
 		return "ip:" + ip.To4().String()
+	case nat64.Contains(ip): // an IPv4 client through a NAT64 translator
+		return "ip:" + net.IP(ip[12:16]).String()
 	}
 	return "ip:" + ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
