@@ -105,7 +105,7 @@ Each event belongs to a project (user events to none); a project-restricted toke
 
 ## Known gaps
 
-Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed. The gaps from a review of commit `c33be27` (2026-12-01) are fixed. Gaps 6–15 come from an audit of commit `015a25d` (2026-12-03) by reading the code; none is confirmed by a failing test yet, and 13 and 14 need a decision before the fix.
+Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed. The gaps from a review of commit `c33be27` (2026-12-01) are fixed. The gaps from an audit of commit `015a25d` (2026-12-03) are fixed. Gap 17 was found by QA of the gap 14 fix (#106); its failing tests were left out of that PR.
 
 17. **`velo backup` fails from a data directory it cannot write.** A read-only connection to a WAL database still creates `velo.db-shm`, so after a clean stop (no `-wal`/`-shm` left) a backup run by a user who cannot write the directory fails with `attempt to write a readonly database`. Reading the file as `immutable=1` would work only while no server can start, which backup cannot know. Done when: such a backup succeeds or fails with a message naming the cause, and a server that starts during it can never yield a silently torn copy.
 
