@@ -48,6 +48,7 @@ func webhookServer(t *testing.T) (*httptest.Server, *Server, string) {
 	ts, srv := newTestServer(t)
 	srv.webhooks.retryDelays = []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 30 * time.Millisecond}
 	srv.webhooks.timeout = 2 * time.Second
+	t.Cleanup(srv.Close)
 	_, body := call(t, "POST", ts.URL+"/api/auth/setup", "", `{"email":"admin@velo.dev","name":"Admin","password":"password123"}`)
 	return ts, srv, sessionOf(t, body)
 }
@@ -312,6 +313,7 @@ func TestWebhookQueueFull(t *testing.T) {
 	ts, srv, admin := webhookServer(t)
 	srv.webhooks.queueSize = 1
 	srv.webhooks.retryDelays = nil
+	srv.webhooks.timeout = 10 * time.Second // the drop, not the timeout, is the last result
 	call(t, "POST", ts.URL+"/api/projects", admin, `{"key":"DEV","name":"Dev"}`)
 	release := make(chan struct{})
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -327,10 +329,13 @@ func TestWebhookQueueFull(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		call(t, "POST", ts.URL+"/api/issues", admin, fmt.Sprintf(`{"project_ref":"DEV","title":"t%d"}`, i))
 	}
-	_, out := call(t, "GET", ts.URL+"/api/webhooks/"+h.ID, admin, "")
-	if !strings.Contains(out, "dropped") {
-		t.Fatalf("want a dropped-event error, got %s", out)
+	var out string
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, out = call(t, "GET", ts.URL+"/api/webhooks/"+h.ID, admin, ""); strings.Contains(out, "dropped") {
+			return
+		}
 	}
+	t.Fatalf("want a dropped-event error, got %s", out)
 }
 
 // Only signed-in admins manage webhooks; the secret is shown once.
@@ -403,5 +408,36 @@ func TestWebhookAccess(t *testing.T) {
 	}
 	if code, _ := call(t, "DELETE", ts.URL+"/api/webhooks/"+h.ID, admin, ""); code != http.StatusNotFound {
 		t.Fatalf("delete twice: %d", code)
+	}
+}
+
+// A hanging URL does not hold up delivery to the other webhooks.
+func TestWebhookSlowHookDoesNotBlockOthers(t *testing.T) {
+	ts, srv, admin := webhookServer(t)
+	srv.webhooks.timeout = 10 * time.Second
+	call(t, "POST", ts.URL+"/api/projects", admin, `{"key":"DEV","name":"Dev"}`)
+	release := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer hang.Close()
+	defer close(release)
+	createHook(t, ts, admin, fmt.Sprintf(`{"url":%q}`, hang.URL)) // first, so a single queue would try it first
+	rs, got := receiver(t, ok200)
+	createHook(t, ts, admin, fmt.Sprintf(`{"url":%q}`, rs.URL))
+
+	for i := 0; i < 3; i++ {
+		call(t, "POST", ts.URL+"/api/issues", admin, fmt.Sprintf(`{"project_ref":"DEV","title":"t%d"}`, i))
+	}
+	for i := 0; i < 3; i++ {
+		select {
+		case <-got:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("delivery %d to the healthy webhook waited on the hanging one", i+1)
+		}
 	}
 }
