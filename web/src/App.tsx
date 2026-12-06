@@ -86,6 +86,8 @@ export function App() {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const notificationsRef = useRef(notifications); // for the SSE handler
+  notificationsRef.current = notifications;
   const [cmdOpen, setCmdOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -250,9 +252,23 @@ export function App() {
       }
       if (ev.type === 'notification.created') {
         const n = ev.payload as Notification;
+        // Already listed (a reload after a reconnect got it first): count it once.
+        if (notificationsRef.current.some((x) => x.id === n.id)) return;
+        notificationsRef.current = [n, ...notificationsRef.current];
         setNotifications((prev) => (prev.some((x) => x.id === n.id) ? prev : [n, ...prev]));
-        setUnreadCount((c) => c + 1);
+        if (!n.read_at) setUnreadCount((c) => c + 1);
         return;
+      }
+      if (ev.type === 'issue.deleted') {
+        // The server deleted its notifications with it.
+        const { id } = ev.payload as { id: string };
+        const gone = notificationsRef.current.filter((x) => x.issue_id === id);
+        if (gone.length > 0) {
+          notificationsRef.current = notificationsRef.current.filter((x) => x.issue_id !== id);
+          setNotifications((prev) => prev.filter((x) => x.issue_id !== id));
+          const unreadGone = gone.filter((x) => !x.read_at).length;
+          if (unreadGone > 0) setUnreadCount((c) => Math.max(0, c - unreadGone));
+        }
       }
       setLastEvent(ev);
       const res = applyEvent(issuesRef.current, ev, projectIdRef.current);
@@ -457,9 +473,10 @@ export function App() {
     );
   };
 
-  const openNotification = (n: Notification) => {
+  const openNotification = async (n: Notification) => {
     if (!n.read_at) markRead([n.id]);
-    if (n.project_key !== activeKey) void loadWorkspace(n.project_key); // the drawer needs its states and labels
+    // The drawer shows the active project's states and labels: switch first.
+    if (n.project_key !== activeKey) await loadWorkspace(n.project_key);
     setSelectedIssueRef(n.identifier);
   };
 

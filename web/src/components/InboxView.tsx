@@ -17,7 +17,7 @@ export function InboxView({
 }: {
   notifications: Notification[];
   unreadCount: number;
-  onOpen: (n: Notification) => void;
+  onOpen: (n: Notification) => void | Promise<void>;
   onMarkAllRead: () => void;
 }) {
   return (
@@ -42,7 +42,7 @@ export function InboxView({
             {notifications.map((n) => (
               <li key={n.id}>
                 <button
-                  onClick={() => onOpen(n)}
+                  onClick={() => void onOpen(n)}
                   className={`w-full flex items-center gap-3 px-6 py-2.5 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-900 cursor-pointer ${
                     n.read_at ? 'text-zinc-500' : 'font-medium text-zinc-900 dark:text-zinc-100'
                   }`}

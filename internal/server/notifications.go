@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/parabol123654/velo/internal/db"
 )
 
 // handleListNotifications lists the user's inbox, newest first:
-// ?unread=1 for unread only, ?limit=N (default 50, at most 200).
+// ?unread=1 or true for unread only (0, false or none: all), ?limit=N
+// (default 50, at most 200).
 func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	limit := 0
@@ -21,7 +23,15 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 		}
 		limit = n
 	}
-	unreadOnly := qv.Get("unread") == "1" || qv.Get("unread") == "true"
+	var unreadOnly bool
+	switch v := strings.ToLower(qv.Get("unread")); v {
+	case "1", "true":
+		unreadOnly = true
+	case "", "0", "false":
+	default:
+		writeErr(w, fmt.Errorf("%w: unread must be 1, true, 0 or false, got %q", db.ErrValidation, v))
+		return
+	}
 	ns, unread, err := s.store.ListNotifications(currentUser(r).ID, unreadOnly, limit, allowedProjects(r))
 	if err != nil {
 		writeErr(w, err)
