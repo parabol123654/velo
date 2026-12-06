@@ -105,9 +105,10 @@ Each event belongs to a project (user events to none); a project-restricted toke
 
 ## Known gaps
 
-Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed. The gaps from a review of commit `c33be27` (2026-12-01) are fixed. The gaps from an audit of commit `015a25d` (2026-12-03) are fixed. Gap 17 was found by QA of the gap 14 fix (#106); its failing tests were left out of that PR.
+Places where the code falls short of this spec or of the rules in [CONTRIBUTING.md](./CONTRIBUTING.md). Each is small; fix it test-first (the "Done when" line is the test), then delete the entry in the same PR. Last reviewed at commit `ceaf004` on 2026-11-26; gaps 1–11 found then are fixed. The gaps from a review of commit `c33be27` (2026-12-01) are fixed. The gaps from an audit of commit `015a25d` (2026-12-03) are fixed. Gap 17 was found by QA of the gap 14 fix (#106); its failing tests were left out of that PR. Gap 18 was found by a security review of the watchers and inbox work (#7) and is older than it.
 
 17. **`velo backup` fails from a data directory it cannot write.** A read-only connection to a WAL database still creates `velo.db-shm`, so after a clean stop (no `-wal`/`-shm` left) a backup run by a user who cannot write the directory fails with `attempt to write a readonly database`. Reading the file as `immutable=1` would work only while no server can start, which backup cannot know. Done when: such a backup succeeds or fails with a message naming the cause, and a server that starts during it can never yield a silently torn copy.
+18. **The CLI prints user text to the terminal unfiltered.** Titles, comment bodies, project names and user names are accepted with any characters and printed as they are by `velo issue list`, `velo issue view` and the other text output, so a title holding an ANSI escape sequence can recolor, hide or rewrite what a teammate's terminal shows. Done when: the CLI's text output (not `--json`) shows ASCII control characters other than tab and newline, and the escape character above all, in a visible escaped form, with a test that a title holding `\x1b[2J` prints no escape byte.
 
 ## Next
 
