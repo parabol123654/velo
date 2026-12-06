@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // hookReq is one request a test receiver got.
@@ -488,5 +490,19 @@ func TestWebhookConcurrentReload(t *testing.T) {
 		if fmt.Sprint(cached) != fmt.Sprint(want) {
 			t.Fatalf("round %d: cached targets %v, database %v", round, cached, want)
 		}
+	}
+}
+
+// A long error is cut to 500 bytes without splitting a character.
+func TestWebhookErrorTruncation(t *testing.T) {
+	ts, srv, admin := webhookServer(t)
+	h := createHook(t, ts, admin, `{"url":"http://127.0.0.1:1/x"}`)
+	srv.webhooks.record(h.ID, 0, errors.New(strings.Repeat("a", 499)+strings.Repeat("é", 10)))
+	got, err := srv.store.GetWebhook(h.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(got.LastError) || got.LastError != strings.Repeat("a", 499) {
+		t.Fatalf("last_error %q", got.LastError)
 	}
 }

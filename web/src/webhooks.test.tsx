@@ -93,7 +93,8 @@ describe('Settings webhooks', () => {
 
     await userEvent.click(screen.getByText('Send test'));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/webhooks/w1/test')).toBe(true));
-    expect(await screen.findByText(/Test delivered: HTTP 200/)).toBeTruthy();
+    const ok = await screen.findByText(/Test delivered: HTTP 200/);
+    expect(ok.className).not.toMatch(/rose/);
 
     await userEvent.click(screen.getByLabelText('Delete webhook'));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/webhooks/w1')).toBe(true));
