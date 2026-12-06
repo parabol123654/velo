@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { LiveEvent, touchesIssue } from '../live';
 import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
+import { isOverdue } from '../due';
 
 export function IssueDrawer({
   issueRef,
@@ -45,6 +46,11 @@ export function IssueDrawer({
   const [titleDraft, setTitleDraft] = useState('');
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState('');
+  // The due date being typed, saved on blur or Enter; null when not editing.
+  // A date input fires a change per digit of the year (0002-, 0020-, ...),
+  // so each change must not go to the server.
+  const [dueDraft, setDueDraft] = useState<string | null>(null);
+  const dueSending = useRef<string | null>(null); // the date a save is sending now
   const [subTitle, setSubTitle] = useState('');
   const [commentBody, setCommentBody] = useState('');
   const [editingComment, setEditingComment] = useState<string | null>(null);
@@ -76,6 +82,8 @@ export function IssueDrawer({
     }
     setEditingTitle(false);
     setEditingDesc(false);
+    setDueDraft(null);
+    dueSending.current = null;
     setChecklistError('');
     void loadDetail(issueRef);
   }, [issueRef]);
@@ -102,10 +110,38 @@ export function IssueDrawer({
 
   if (!issueRef || !issue) return null;
 
+  // The draft stays in the field until the save is done, and stays there if
+  // it fails, so the date typed is neither replaced by the old one meanwhile
+  // nor lost.
+  const saveDue = async () => {
+    const d = dueDraft;
+    if (d === null) return;
+    if (d === (issue.due_date ?? '')) {
+      setDueDraft(null);
+      return;
+    }
+    if (dueSending.current === d) return; // Enter, then blur: already on its way
+    const ref = openRef.current;
+    dueSending.current = d;
+    try {
+      await patchField({ due_date: d });
+    } catch {
+      return;
+    } finally {
+      if (dueSending.current === d) dueSending.current = null;
+    }
+    if (openRef.current === ref) setDueDraft((cur) => (cur === d ? null : cur));
+  };
+
+  // A reply for an issue that is no longer open is dropped: a blur-save of
+  // the due date can answer after another issue was opened (as in checkItem).
   const patchField = async (patch: Record<string, unknown>) => {
+    const ref = openRef.current;
     const updated = await api.updateIssue(issue.identifier, patch);
+    if (openRef.current !== ref) return;
     setIssue(updated);
     const d = await api.getIssueDetail(updated.identifier);
+    if (openRef.current !== ref) return;
     setActivities(d.activities);
   };
 
@@ -329,6 +365,28 @@ export function IssueDrawer({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label htmlFor="issue-due-date" className="block text-zinc-400 mb-1">
+                Due date
+              </label>
+              <input
+                id="issue-due-date"
+                type="date"
+                value={dueDraft ?? issue.due_date ?? ''}
+                onChange={(e) => setDueDraft(e.target.value)}
+                onBlur={() => void saveDue()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void saveDue();
+                  }
+                }}
+                className={`w-full px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 ${
+                  isOverdue(issue) ? 'text-rose-500' : 'text-zinc-800 dark:text-zinc-200'
+                }`}
+              />
             </div>
           </div>
 

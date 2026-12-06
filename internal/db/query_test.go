@@ -76,7 +76,7 @@ func TestParseIssueQueryErrors(t *testing.T) {
 		{"priority:9", "priority"},
 		{"priority:>=", "priority"},
 		{"priority:hgih", "priority"},
-		{"is:done", `is: takes open, closed, blocked or unblocked`},
+		{"is:done", `is: takes open, closed, blocked, unblocked or overdue`},
 		{"is:open is:closed", "is:open and is:closed"},
 		{"is:blocked is:unblocked", "is:blocked and is:unblocked"},
 		{"has:assignee", "has: takes parent"},

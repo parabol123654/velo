@@ -41,6 +41,7 @@ import { CyclesView } from './components/CyclesView';
 import { NewIssueModal } from './components/NewIssueModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
+import { DueBadge } from './components/DueBadge';
 import { applyEvent, LiveEvent } from './live';
 import { dropPosition } from './board';
 import { applyTheme, loadTheme, saveTheme, systemQuery, Theme } from './theme';
@@ -95,6 +96,7 @@ export function App() {
   const [issPrio, setIssPrio] = useState(0);
   const [issAssignee, setIssAssignee] = useState('');
   const [issCycle, setIssCycle] = useState('');
+  const [issDue, setIssDue] = useState('');
 
   const [cycleName, setCycleName] = useState('');
   const [cycleStart, setCycleStart] = useState('');
@@ -438,10 +440,12 @@ export function App() {
       priority: issPrio,
       assignee_id: issAssignee || undefined,
       cycle_id: issCycle || filterCycle || undefined,
+      due_date: issDue || undefined,
     });
     setIssTitle('');
     setIssDesc('');
     setIssPrio(0);
+    setIssDue('');
     setNewIssueOpen(false);
     // Show it now; the matching SSE event (issue.created) is an idempotent upsert.
     setIssues(applyEvent(issuesRef.current, { type: 'issue.created', payload: created }, projectIdRef.current).issues);
@@ -892,6 +896,7 @@ export function App() {
                                         {iss.comment_count}
                                       </span>
                                     )}
+                                    <DueBadge issue={iss} />
                                   </div>
                                   {iss.assignee_name && (
                                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
@@ -950,6 +955,7 @@ export function App() {
                             ))}
                           </div>
                           <div className="flex items-center gap-3 shrink-0 text-zinc-400">
+                            <DueBadge issue={iss} />
                             {iss.cycle_name && (
                               <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[11px]">
                                 {iss.cycle_name}
@@ -1015,6 +1021,8 @@ export function App() {
           setIssAssignee={setIssAssignee}
           issCycle={issCycle}
           setIssCycle={setIssCycle}
+          issDue={issDue}
+          setIssDue={setIssDue}
           handleCreateIssue={handleCreateIssue}
           setNewIssueOpen={setNewIssueOpen}
         />
