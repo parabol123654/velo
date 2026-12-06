@@ -44,6 +44,17 @@ type Store struct {
 	// via names the API token behind the current writes ("" for browser
 	// sessions); recorded on comments and activities. Set with Via.
 	via string
+	// quiet: writes notify nobody (importing a project copies history).
+	quiet bool
+	// notify, if set, gets the notifications a write created, after commit.
+	notify func([]Notification)
+}
+
+// SetNotifyHook sets the function that gets new notifications once their
+// write is committed (the server sends each to its user's streams). Call it
+// before serving.
+func (s *Store) SetNotifyHook(fn func([]Notification)) {
+	s.notify = fn
 }
 
 // Via returns a Store whose comments and activities record the given API
@@ -51,6 +62,13 @@ type Store struct {
 func (s *Store) Via(tokenName string) *Store {
 	c := *s
 	c.via = tokenName
+	return &c
+}
+
+// quietly returns a Store whose writes notify nobody.
+func (s *Store) quietly() *Store {
+	c := *s
+	c.quiet = true
 	return &c
 }
 
@@ -340,6 +358,29 @@ CREATE TABLE IF NOT EXISTS import_refs (
 );
 CREATE INDEX IF NOT EXISTS idx_import_refs_issue ON import_refs(issue_id);
 CREATE INDEX IF NOT EXISTS idx_import_refs_comment ON import_refs(comment_id);
+
+-- Who hears about an issue's comments, state changes and assignments (#7).
+CREATE TABLE IF NOT EXISTS issue_watchers (
+	issue_id   TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+	user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	created_at DATETIME NOT NULL,
+	PRIMARY KEY (issue_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_issue_watchers_user ON issue_watchers(user_id);
+
+-- A user's inbox; kind is comment, state or assigned. Read ones older than
+-- 90 days are deleted when the server starts.
+CREATE TABLE IF NOT EXISTS notifications (
+	id         TEXT PRIMARY KEY,
+	user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	issue_id   TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+	actor_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	kind       TEXT NOT NULL,
+	created_at DATETIME NOT NULL,
+	read_at    DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_issue ON notifications(issue_id);
 `
 
 func (s *Store) migrate() error {

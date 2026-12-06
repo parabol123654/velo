@@ -82,7 +82,7 @@ func TestWatchersAndNotifications(t *testing.T) {
 	if _, err := st.UpdateIssue(admin.ID, iss.ID, UpdateIssueInput{StateID: &done}); err != nil {
 		t.Fatal(err)
 	}
-	if got := kinds(bob.ID); !slices.Equal(got, []string{"state", "assigned"}) {
+	if got := kinds(bob.ID); !slices.Equal(got, []string{"state", "comment", "assigned"}) {
 		t.Fatalf("bob after state change (newest first): %v", got)
 	}
 	if got := kinds(cara.ID); !slices.Equal(got, []string{"state"}) {
@@ -181,8 +181,11 @@ func TestNotificationListReadAndRetention(t *testing.T) {
 	if ns, _, _ := st.ListNotifications(bob.ID, true, 0, nil); len(ns) != 2 {
 		t.Fatalf("unread only: %d", len(ns))
 	}
-	if unread, err := st.MarkNotificationsRead(bob.ID, nil, true, []string{dev.ID}); err != nil || unread != 1 {
-		t.Fatalf("mark all in DEV: %d %v", unread, err)
+	if unread, err := st.MarkNotificationsRead(bob.ID, nil, true, []string{dev.ID}); err != nil || unread != 0 {
+		t.Fatalf("mark all in DEV (counts DEV only): %d %v", unread, err)
+	}
+	if _, unread, _ := st.ListNotifications(bob.ID, false, 0, nil); unread != 1 {
+		t.Fatalf("mark all in DEV left %d unread overall, want 1 (OPS)", unread)
 	}
 	if unread, err := st.MarkNotificationsRead(bob.ID, nil, true, nil); err != nil || unread != 0 {
 		t.Fatalf("mark all: %d %v", unread, err)
@@ -275,5 +278,30 @@ func TestImportDoesNotNotify(t *testing.T) {
 	after, _, _ := st.ListNotifications(bob.ID, false, 0, nil)
 	if len(after) != len(before) {
 		t.Fatalf("import notified bob: %d -> %d", len(before), len(after))
+	}
+}
+
+// The GitHub bot cannot log in, so it never gets notifications: they would
+// stay unread, and unread ones are never deleted.
+func TestGitHubBotGetsNoNotifications(t *testing.T) {
+	st := newTestStore(t)
+	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
+	st.CreateProject("DEV", "Dev", "")
+	iss, _ := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "Fix it"})
+	bot, err := st.GitHubUserID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddComment(bot, iss.ID, "Referenced in abc123"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddComment(admin.ID, iss.ID, "thanks"); err != nil {
+		t.Fatal(err)
+	}
+	if ns, _, _ := st.ListNotifications(bot, false, 0, nil); len(ns) != 0 {
+		t.Fatalf("bot got %d notifications", len(ns))
+	}
+	if ns, _, _ := st.ListNotifications(admin.ID, false, 0, nil); len(ns) != 1 {
+		t.Fatalf("admin should hear of the bot's comment: %d", len(ns))
 	}
 }

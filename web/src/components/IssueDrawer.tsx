@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Trash2, Plus, GitBranch, MessageSquare, Activity as ActivityIcon, Edit2, Check } from 'lucide-react';
+import { X, Trash2, Plus, GitBranch, MessageSquare, Activity as ActivityIcon, Edit2, Check, Bell, BellOff } from 'lucide-react';
 import {
   api,
   assignableUsers,
@@ -42,6 +42,7 @@ export function IssueDrawer({
   const [issue, setIssue] = useState<Issue | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [watching, setWatching] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [editingDesc, setEditingDesc] = useState(false);
@@ -71,6 +72,7 @@ export function IssueDrawer({
     setIssue(d.issue);
     setComments(d.comments);
     setActivities(d.activities);
+    setWatching(d.watching ?? false);
     setTitleDraft(d.issue.title);
     if (!editingDescRef.current) setDescDraft(d.issue.description);
   };
@@ -103,6 +105,7 @@ export function IssueDrawer({
       setIssue(d.issue);
       setComments(d.comments);
       setActivities(d.activities);
+      setWatching(d.watching ?? false);
       if (!editingTitle) setTitleDraft(d.issue.title);
       if (!editingDescRef.current) setDescDraft(d.issue.description);
     });
@@ -143,6 +146,7 @@ export function IssueDrawer({
     const d = await api.getIssueDetail(updated.identifier);
     if (openRef.current !== ref) return;
     setActivities(d.activities);
+    setWatching(d.watching ?? false); // assigning yourself makes you watch
   };
 
   // The server flips the item on its own copy, so a concurrent edit is kept.
@@ -249,6 +253,20 @@ export function IssueDrawer({
             )}
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() =>
+                api.setWatching(issue.identifier, !watching).then(
+                  (r) => setWatching(r.watching),
+                  (e: Error) => window.alert(e.message)
+                )
+              }
+              aria-label={watching ? 'Unwatch' : 'Watch'}
+              title={watching ? 'Stop notifications about this issue' : 'Get notified of comments, state and assignee changes'}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              {watching ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+              {watching ? 'Unwatch' : 'Watch'}
+            </button>
             <button
               onClick={handleDelete}
               title="Delete issue"

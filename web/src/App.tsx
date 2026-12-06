@@ -20,6 +20,7 @@ import {
   Bookmark,
   Pencil,
   X,
+  Bell,
 } from 'lucide-react';
 import {
   api,
@@ -28,6 +29,7 @@ import {
   getPriorityMeta,
   Issue,
   Label,
+  Notification,
   Project,
   queryFilterParams,
   SavedFilter,
@@ -38,6 +40,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CommandPalette } from './components/CommandPalette';
 import { IssueDrawer } from './components/IssueDrawer';
 import { CyclesView } from './components/CyclesView';
+import { InboxView } from './components/InboxView';
 import { NewIssueModal } from './components/NewIssueModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -80,6 +83,9 @@ export function App() {
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
 
   // Modals
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -185,6 +191,20 @@ export function App() {
   const loadWorkspaceRef = useRef(loadWorkspace);
   loadWorkspaceRef.current = loadWorkspace;
 
+  // The inbox loads with the user and again after a lost stream reconnects.
+  const loadInbox = useCallback(() => {
+    api.listNotifications().then(
+      (l) => {
+        setNotifications(l.notifications);
+        setUnreadCount(l.unread_count);
+      },
+      () => {} // the board works without it
+    );
+  }, []);
+  useEffect(() => {
+    if (user) loadInbox();
+  }, [user, loadInbox]);
+
   // Small refetch for counters (sidebar open counts, cycle progress); never the issue list.
   const refreshMeta = useCallback(async () => {
     const key = activeKeyRef.current;
@@ -215,7 +235,10 @@ export function App() {
     es.addEventListener('connected', () => {
       setSseConnected(true);
       // Events may have been missed while disconnected: resync once.
-      if (lostConnection) void loadWorkspaceRef.current();
+      if (lostConnection) {
+        void loadWorkspaceRef.current();
+        loadInbox();
+      }
       lostConnection = false;
     });
     es.onmessage = (msg) => {
@@ -223,6 +246,12 @@ export function App() {
       try {
         ev = JSON.parse(msg.data);
       } catch {
+        return;
+      }
+      if (ev.type === 'notification.created') {
+        const n = ev.payload as Notification;
+        setNotifications((prev) => (prev.some((x) => x.id === n.id) ? prev : [n, ...prev]));
+        setUnreadCount((c) => c + 1);
         return;
       }
       setLastEvent(ev);
@@ -252,7 +281,7 @@ export function App() {
       es.close();
       setSseConnected(false);
     };
-  }, [user, refreshMeta]);
+  }, [user, refreshMeta, loadInbox]);
 
   // The query filter asks the server which issues match: at once when the
   // project or query changes, and again (debounced) when the issues change,
@@ -419,6 +448,26 @@ export function App() {
 
   const currentProject = projects.find((p) => p.key === activeKey) ?? null;
 
+  const markRead = (ids: string[] | 'all') => {
+    const now = new Date().toISOString();
+    setNotifications((prev) => prev.map((n) => (!n.read_at && (ids === 'all' || ids.includes(n.id)) ? { ...n, read_at: now } : n)));
+    api.markNotificationsRead(ids === 'all' ? { all: true } : { ids }).then(
+      (r) => setUnreadCount(r.unread_count),
+      (e: Error) => window.alert(e.message)
+    );
+  };
+
+  const openNotification = (n: Notification) => {
+    if (!n.read_at) markRead([n.id]);
+    if (n.project_key !== activeKey) void loadWorkspace(n.project_key); // the drawer needs its states and labels
+    setSelectedIssueRef(n.identifier);
+  };
+
+  const changeView = (v: ViewMode) => {
+    setInboxOpen(false);
+    setView(v);
+  };
+
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     const p = await api.createProject(projKey, projName, projDesc);
@@ -525,6 +574,23 @@ export function App() {
 
         {/* Projects */}
         <div className="p-3 flex-1 overflow-y-auto space-y-5">
+          <button
+            onClick={() => setInboxOpen(true)}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+              inboxOpen
+                ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Bell className="w-3.5 h-3.5" /> Inbox
+            </span>
+            {unreadCount > 0 && (
+              <span className="min-w-5 px-1.5 rounded-full bg-indigo-600 text-white text-[10px] text-center">
+                {unreadCount}
+              </span>
+            )}
+          </button>
           <div>
             <div className="flex items-center justify-between px-2 mb-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Projects</span>
@@ -542,6 +608,7 @@ export function App() {
                   key={p.id}
                   onClick={() => {
                     setFilterCycle('');
+                    setInboxOpen(false);
                     void loadWorkspace(p.key);
                   }}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
@@ -578,9 +645,9 @@ export function App() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setView(item.id)}
+                      onClick={() => changeView(item.id)}
                       className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                        view === item.id
+                        !inboxOpen && view === item.id
                           ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
                           : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
                       }`}
@@ -694,7 +761,14 @@ export function App() {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0">
-        {!currentProject ? (
+        {inboxOpen ? (
+          <InboxView
+            notifications={notifications}
+            unreadCount={unreadCount}
+            onOpen={openNotification}
+            onMarkAllRead={() => markRead('all')}
+          />
+        ) : !currentProject ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
             <div className="w-12 h-12 rounded-2xl bg-indigo-600/10 text-indigo-500 flex items-center justify-center mb-4">
               <FolderPlus className="w-6 h-6" />
@@ -1048,7 +1122,7 @@ export function App() {
           setNewIssueDefaultState('');
           setNewIssueOpen(true);
         }}
-        onChangeView={setView}
+        onChangeView={changeView}
         onToggleTheme={() => setTheme((t) => (t === 'system' ? 'light' : t === 'light' ? 'dark' : 'system'))}
         onOpenSettings={() => setSettingsOpen(true)}
       />

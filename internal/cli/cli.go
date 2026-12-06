@@ -42,6 +42,8 @@ func Run(args []string) error {
 		return runIssue(args[1:])
 	case "search":
 		return runSearch(args[1:])
+	case "inbox":
+		return runInbox(args[1:])
 	case "label", "labels":
 		return runLabel(args[1:])
 	case "cycle", "cycles":
@@ -99,6 +101,7 @@ Usage:
   velo cycle create --project KEY <NAME>        Create a cycle [--start, --end, --status]
   velo cycle update --project KEY <NAME|ID>     Change only the given --name, --desc, --start, --end, --status
   velo user list                                List users (emails work as --assignee; so does "me")
+  velo inbox [--all] [--json]                   Your unread notifications (--all: read ones too)
   velo search <QUERY>                           Search: text plus assignee: state: label: priority: cycle:
                                                 project: parent: is:open|closed|blocked|unblocked has:/no:parent
   velo mcp [--url ...] [--token ...]            Start MCP server over stdio for AI coding agents
@@ -771,6 +774,44 @@ func runSearch(args []string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Identifier, it.StateName, priorityName(it.Priority), it.Title)
 	}
 	return tw.Flush()
+}
+
+var inboxVerbs = map[string]string{"comment": "commented", "state": "changed state", "assigned": "changed assignee"}
+
+// runInbox prints the token user's notifications (#7); it marks nothing read.
+func runInbox(args []string) error {
+	fs := flag.NewFlagSet("inbox", flag.ContinueOnError)
+	u := fs.String("url", "", "Velo server URL")
+	tok := fs.String("token", "", "API token")
+	all := fs.Bool("all", false, "Include read notifications")
+	asJSON := fs.Bool("json", false, "Print JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	list, err := newAPIClient(*u, *tok).ListNotifications(!*all, 0)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(list)
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "WHEN\tISSUE\tWHO\tWHAT\tTITLE")
+	for _, n := range list.Notifications {
+		what := inboxVerbs[n.Kind]
+		if what == "" {
+			what = n.Kind
+		}
+		if n.ReadAt == nil {
+			what += " *"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n.CreatedAt.Local().Format("2006-01-02 15:04"), n.Identifier, n.ActorName, what, n.Title)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Printf("%d unread\n", list.UnreadCount)
+	return nil
 }
 
 func runMCP(args []string) error {
