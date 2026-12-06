@@ -9,6 +9,8 @@ import type { Issue, Notification } from './api';
 
 const me = { id: 'u1', email: 'me@velo.dev', name: 'Me', role: 'admin', created_at: '' };
 const project = { id: 'p1', key: 'DEV', name: 'Dev', description: '', issue_seq: 1, issue_count: 1, open_issue_count: 1, created_at: '' };
+const ops = { id: 'p2', key: 'OPS', name: 'Ops', description: '', issue_seq: 1, issue_count: 1, open_issue_count: 1, created_at: '' };
+const opsTodo = { id: 's9', project_id: 'p2', name: 'Ops todo', category: 'unstarted', color: '#888', position: 1 };
 const todo = { id: 's1', project_id: 'p1', name: 'Todo', category: 'unstarted', color: '#888', position: 1 };
 const alpha = {
   id: 'i1', project_id: 'p1', project_key: 'DEV', number: 1, identifier: 'DEV-1', title: 'Alpha', description: '',
@@ -37,12 +39,15 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   calls.push({ method, url: url.pathname + url.search, body });
   const path = url.pathname;
   if (path === '/api/auth/status') return json(200, { has_users: true, user: me });
-  if (path === '/api/projects') return json(200, [project]);
+  if (path === '/api/projects') return json(200, [project, ops]);
+  if (path === '/api/projects/OPS') return json(200, { project: ops, states: [opsTodo], labels: [], cycles: [] });
+  if (path === '/api/issues/OPS-1' && url.searchParams.get('detail'))
+    return json(200, { issue: { ...alpha, id: 'o1', project_id: 'p2', project_key: 'OPS', identifier: 'OPS-1', title: 'Ops thing', state_id: 's9' }, comments: [], activities: [], watching: true });
   if (path === '/api/users') return json(200, [me]);
   if (path === '/api/filters') return json(200, []);
   if (path === '/api/projects/DEV') return json(200, { project, states: [todo], labels: [], cycles: [] });
   if (path === '/api/search') return json(200, []);
-  if (path === '/api/issues' && method === 'GET') return json(200, [alpha]);
+  if (path === '/api/issues' && method === 'GET') return json(200, url.searchParams.get('project') === 'OPS' ? [] : [alpha]);
   if (path === '/api/notifications') return json(200, { notifications, unread_count: unread() });
   if (path === '/api/notifications/read' && method === 'POST') {
     const b = body as { ids?: string[]; all?: boolean };
@@ -127,6 +132,47 @@ describe('Inbox', () => {
     expect(calls.filter((c) => c.url.startsWith('/api/projects')).length).toBe(loads);
     await userEvent.click(inboxButton());
     expect(await screen.findByText(/changed the assignee of/)).toBeTruthy();
+  });
+});
+
+describe('Inbox stays consistent (review of #7)', () => {
+  const send = (ev: unknown) =>
+    act(() => {
+      es!.onmessage!({ data: JSON.stringify(ev) } as MessageEvent);
+    });
+
+  it('does not count a notification it already has twice', async () => {
+    render(<App />);
+    await screen.findByText('Alpha');
+    await waitFor(() => expect(inboxButton().textContent).toContain('2'));
+    send({ type: 'notification.created', payload: note('n1', 'comment') }); // already listed, e.g. after a reconnect
+    await new Promise((r) => setTimeout(r, 50));
+    expect(inboxButton().textContent).toContain('2');
+    expect(inboxButton().textContent).not.toContain('3');
+  });
+
+  it('drops a deleted issue\'s notifications and their unread count', async () => {
+    notifications = [note('n3', 'comment', { issue_id: 'i9', identifier: 'DEV-9', title: 'Gone' }), ...notifications];
+    render(<App />);
+    await screen.findByText('Alpha');
+    await waitFor(() => expect(inboxButton().textContent).toContain('3'));
+    send({ type: 'issue.deleted', payload: { id: 'i9', identifier: 'DEV-9' } });
+    await waitFor(() => expect(inboxButton().textContent).toContain('2'));
+    await userEvent.click(inboxButton());
+    expect(screen.queryByText('Gone')).toBeNull();
+  });
+
+  it('opens a notification of another project after that project has loaded', async () => {
+    notifications = [note('n4', 'state', { issue_id: 'o1', identifier: 'OPS-1', title: 'Ops thing', project_id: 'p2', project_key: 'OPS' })];
+    render(<App />);
+    await screen.findByText('Alpha');
+    await userEvent.click(inboxButton());
+    await userEvent.click(await screen.findByText('Ops thing'));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/issues/OPS-1?detail=1')).toBe(true));
+    const bundle = calls.findIndex((c) => c.url === '/api/projects/OPS');
+    const detail = calls.findIndex((c) => c.url === '/api/issues/OPS-1?detail=1');
+    expect(bundle).toBeGreaterThanOrEqual(0);
+    expect(detail).toBeGreaterThan(bundle);
   });
 });
 

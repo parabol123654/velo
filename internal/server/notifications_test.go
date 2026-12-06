@@ -112,6 +112,14 @@ func TestNotificationsAPI(t *testing.T) {
 	if code, _ := get(bob, "?limit=x"); code != http.StatusBadRequest {
 		t.Fatalf("bad limit: %d", code)
 	}
+	for q, want := range map[string]int{"?unread=1": 2, "?unread=true": 2, "?unread=0": 2, "?unread=false": 2, "?unread=": 2} {
+		if code, l := get(bob, q); code != http.StatusOK || len(l.Notifications) != want {
+			t.Fatalf("%s: %d %d items", q, code, len(l.Notifications))
+		}
+	}
+	if code, _ := get(bob, "?unread=yes"); code != http.StatusBadRequest {
+		t.Fatalf("unread=yes: %d, want 400", code)
+	}
 
 	// Tokens act as their user; a project-restricted one sees its projects only.
 	token := func(scope string) string {
