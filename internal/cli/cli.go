@@ -86,8 +86,8 @@ Usage:
   velo issue list [--project KEY] [--state ...] List issues (also --assignee, --cycle, --label, --parent, --priority)
   velo issue list --q 'assignee:me is:open bug' Filter with the query syntax (see velo search)
   velo issue show <KEY-N>                       Show issue details, sub-issues, comments & activity
-  velo issue create --project KEY --title ...   Create a new issue (--parent for a sub-issue)
-  velo issue update <KEY-N> [--state ...]       Update state, priority, title, desc, assignee, cycle, parent, labels
+  velo issue create --project KEY --title ...   Create a new issue (--parent for a sub-issue, --due YYYY-MM-DD)
+  velo issue update <KEY-N> [--state ...]       Update state, priority, title, desc, assignee, cycle, due, parent, labels
   velo issue next [--project KEY] [--label L]   Show the next unstarted, unassigned, unblocked issue
   velo issue claim <KEY-N>                      Assign to yourself and move to In Progress
   velo issue check <KEY-N> <ITEM> [--uncheck]   Tick a "- [ ]" item in the description (or --index N)
@@ -478,6 +478,9 @@ func runIssueShow(args []string) error {
 	it := d.Issue
 	fmt.Printf("%s — %s\n", it.Identifier, it.Title)
 	fmt.Printf("State: %s | Priority: %s | Assignee: %s\n", it.StateName, priorityName(it.Priority), valueOrDash(it.AssigneeName))
+	if it.DueDate != "" {
+		fmt.Printf("Due: %s\n", it.DueDate)
+	}
 	if it.Description != "" {
 		fmt.Printf("\n%s\n", it.Description)
 	}
@@ -537,6 +540,7 @@ func runIssueCreate(args []string) error {
 	label := fs.String("label", "", "Comma-separated labels")
 	assignee := fs.String("assignee", "", "Assignee email or \"me\"")
 	cycle := fs.String("cycle", "", "Cycle name")
+	due := fs.String("due", "", "Due date YYYY-MM-DD")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -552,6 +556,7 @@ func runIssueCreate(args []string) error {
 		Priority:    *prio,
 		AssigneeID:  *assignee,
 		CycleID:     *cycle,
+		DueDate:     *due,
 		LabelIDs:    labels,
 	})
 	if err != nil {
@@ -563,7 +568,7 @@ func runIssueCreate(args []string) error {
 
 func runIssueUpdate(args []string) error {
 	if len(args) < 2 {
-		return fmt.Errorf("usage: velo issue update <KEY-N> [--state ...] [--priority ...] [--title ...] [--desc ...] [--assignee ...] [--cycle ...] [--parent ...] [--label ...]")
+		return fmt.Errorf("usage: velo issue update <KEY-N> [--state ...] [--priority ...] [--title ...] [--desc ...] [--assignee ...] [--cycle ...] [--due ...] [--parent ...] [--label ...]")
 	}
 	ref := args[1]
 	fs := flag.NewFlagSet("issue update", flag.ContinueOnError)
@@ -573,6 +578,7 @@ func runIssueUpdate(args []string) error {
 	prio := fs.Int("priority", 0, "New priority 0..4")
 	assignee := fs.String("assignee", "", "Assignee email or \"me\"; empty to unassign")
 	cycle := fs.String("cycle", "", "Cycle name; empty to clear")
+	due := fs.String("due", "", "Due date YYYY-MM-DD; empty to clear")
 	parent := fs.String("parent", "", "Parent identifier; empty to make top-level")
 	label := fs.String("label", "", "Comma-separated labels (replaces current); empty to clear")
 	u := fs.String("url", "", "Velo server URL")
@@ -596,6 +602,8 @@ func runIssueUpdate(args []string) error {
 			patch.AssigneeID = assignee
 		case "cycle":
 			patch.CycleID = cycle
+		case "due":
+			patch.DueDate = due
 		case "parent":
 			patch.ParentID = parent
 		case "label":

@@ -4,9 +4,9 @@
 
 A small, self-hosted issue tracker for individuals, small teams and their coding agents. One binary (~12 MB, web UI embedded), one SQLite file, no external services.
 
-- Projects with `DEV-1` style keys, sub-issues, labels, priorities, cycles (sprints) and `blocks` links.
+- Projects with `DEV-1` style keys, sub-issues, labels, priorities, due dates, cycles (sprints) and `blocks` links.
 - Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open. Theme: System, Light or Dark (sidebar footer), remembered per browser.
-- One-line filters, saved per user: `assignee:me is:open label:bug priority:>=high login`. Full-text search ignores accents (`dang nhap` finds `đăng nhập`).
+- One-line filters, saved per user: `assignee:me is:open label:bug priority:>=high login`, or `is:overdue` for issues past their due date. Full-text search ignores accents (`dang nhap` finds `đăng nhập`).
 - Markdown with pasted screenshots and clickable `- [ ]` checklists.
 - A CLI, an MCP server and an agent runner, so coding agents work on the same board as people.
 - First visitor becomes admin, others join by invite link. API tokens can be read-only or limited to projects. No mail server.
@@ -51,7 +51,7 @@ Create an API token in Settings, then:
 ./velo login --url http://127.0.0.1:8080 --token velo_xxx
 ./velo project create DEV "Core Platform"
 ./velo issue create --project DEV --title "Fix login redirect" --priority 3 --label bug
-./velo issue update DEV-1 --state "In Progress" --assignee me
+./velo issue update DEV-1 --state "In Progress" --assignee me --due 2026-12-31
 ./velo issue comment DEV-1 "Reproduced locally."
 ./velo search 'assignee:me is:open priority:>=high login'
 ```
