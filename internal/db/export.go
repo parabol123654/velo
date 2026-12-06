@@ -77,6 +77,7 @@ func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
 			StateCat:    it.StateCategory,
 			Priority:    it.Priority,
 			CycleName:   it.CycleName,
+			DueDate:     it.DueDate,
 			Assignee:    emails[it.AssigneeID],
 			Labels:      lbNames,
 			CreatedAt:   it.CreatedAt,
@@ -192,6 +193,9 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 		}
 		if ei.Priority < 0 || ei.Priority > 4 {
 			return nil, fmt.Errorf("%w: issue %s has priority %d; it must be between 0 and 4", ErrValidation, ei.Identifier, ei.Priority)
+		}
+		if err := checkDueDate(ei.DueDate); err != nil {
+			return nil, fmt.Errorf("issue %s: %w", ei.Identifier, err)
 		}
 	}
 	// Check labels and states before creating anything: import is not one
@@ -451,6 +455,7 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 			Priority:    ei.Priority,
 			AssigneeID:  assigneeID,
 			CycleID:     cycleByName[foldKey(ei.CycleName)],
+			DueDate:     ei.DueDate,
 			LabelIDs:    labelIDs,
 		})
 		if err != nil {

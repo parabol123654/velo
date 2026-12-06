@@ -106,6 +106,8 @@ var timeLayouts = []string{
 	"02/Jan/06 15:04",
 	"02/Jan/2006 3:04 PM",
 	"02/Jan/2006 15:04",
+	"02/Jan/06", // Jira's Due Date, which has no time
+	"2/Jan/06",
 	"Mon Jan 02 2006 15:04:05 GMT-0700", // JavaScript's Date.toString, without the zone name
 	"2006-01-02",
 }
@@ -123,6 +125,24 @@ func parseTime(v string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// dueDate reads a calendar date as written, YYYY-MM-DD, without
+// moving it to UTC; "" when v is empty or not a date it knows.
+func (n *notes) dueDate(column, v string) string {
+	v = strings.TrimSpace(v)
+	if i := strings.Index(v, " ("); i > 0 && strings.HasSuffix(v, ")") {
+		v = v[:i]
+	}
+	for _, layout := range timeLayouts {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.Format(time.DateOnly)
+		}
+	}
+	if v != "" {
+		n.add("date "+column, fmt.Sprintf("%s: dates like %q could not be read; those issues get no due date", column, v))
+	}
+	return ""
 }
 
 // notes collects warnings, each said once.
