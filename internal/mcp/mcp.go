@@ -427,7 +427,14 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		return toPrettyJSON(hits), nil
 
 	case "list_notifications":
-		unreadOnly, _ := args["unread_only"].(bool)
+		unreadOnly := false
+		if v, ok := args["unread_only"]; ok && v != nil {
+			b, isBool := v.(bool)
+			if !isBool {
+				return "", fmt.Errorf("unread_only must be a boolean")
+			}
+			unreadOnly = b
+		}
 		limit := 0
 		if l := intPtrArg(args, "limit"); l != nil && *l > 0 {
 			limit = *l

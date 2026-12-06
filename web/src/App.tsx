@@ -194,13 +194,21 @@ export function App() {
   loadWorkspaceRef.current = loadWorkspace;
 
   // The inbox loads with the user and again after a lost stream reconnects.
+  // Live notifications that arrive while a load is in flight; the answer may predate them.
+  const liveDuringLoad = useRef<Notification[] | null>(null);
   const loadInbox = useCallback(() => {
+    liveDuringLoad.current = [];
     api.listNotifications().then(
       (l) => {
-        setNotifications(l.notifications);
-        setUnreadCount(l.unread_count);
+        const extra = (liveDuringLoad.current ?? []).filter((n) => !l.notifications.some((x) => x.id === n.id));
+        liveDuringLoad.current = null;
+        notificationsRef.current = [...extra, ...l.notifications];
+        setNotifications(notificationsRef.current);
+        setUnreadCount(l.unread_count + extra.filter((n) => !n.read_at).length);
       },
-      () => {} // the board works without it
+      () => {
+        liveDuringLoad.current = null; // the board works without it
+      }
     );
   }, []);
   useEffect(() => {
@@ -255,6 +263,7 @@ export function App() {
         // Already listed (a reload after a reconnect got it first): count it once.
         if (notificationsRef.current.some((x) => x.id === n.id)) return;
         notificationsRef.current = [n, ...notificationsRef.current];
+        liveDuringLoad.current?.push(n);
         setNotifications((prev) => (prev.some((x) => x.id === n.id) ? prev : [n, ...prev]));
         if (!n.read_at) setUnreadCount((c) => c + 1);
         return;
@@ -466,10 +475,15 @@ export function App() {
 
   const markRead = (ids: string[] | 'all') => {
     const now = new Date().toISOString();
-    setNotifications((prev) => prev.map((n) => (!n.read_at && (ids === 'all' || ids.includes(n.id)) ? { ...n, read_at: now } : n)));
+    const marked = new Set(notifications.filter((n) => !n.read_at && (ids === 'all' || ids.includes(n.id))).map((n) => n.id));
+    setNotifications((prev) => prev.map((n) => (marked.has(n.id) && !n.read_at ? { ...n, read_at: now } : n)));
     api.markNotificationsRead(ids === 'all' ? { all: true } : { ids }).then(
       (r) => setUnreadCount(r.unread_count),
-      (e: Error) => window.alert(e.message)
+      (e: Error) => {
+        // Undo, so the list agrees with the badge again.
+        setNotifications((prev) => prev.map((n) => (marked.has(n.id) && n.read_at === now ? { ...n, read_at: undefined } : n)));
+        window.alert(e.message);
+      }
     );
   };
 
