@@ -206,7 +206,7 @@ export function App() {
         if (seq !== inboxSeq.current) return;
         const live = liveDuringLoad.current ?? new Set<string>();
         liveDuringLoad.current = null;
-        // The current copies: an issue.deleted or a mark-read since then is already applied.
+        // The live extras as they are now: an issue.deleted or a mark-read since they arrived is applied.
         const extra = notificationsRef.current.filter((n) => live.has(n.id) && !l.notifications.some((x) => x.id === n.id));
         notificationsRef.current = [...extra, ...l.notifications];
         setNotifications(notificationsRef.current);
