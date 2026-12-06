@@ -194,20 +194,26 @@ export function App() {
   loadWorkspaceRef.current = loadWorkspace;
 
   // The inbox loads with the user and again after a lost stream reconnects.
-  // Live notifications that arrive while a load is in flight; the answer may predate them.
-  const liveDuringLoad = useRef<Notification[] | null>(null);
+  // IDs of live notifications that arrived while a load is in flight; the answer may predate them.
+  // Only the latest load applies its answer.
+  const liveDuringLoad = useRef<Set<string> | null>(null);
+  const inboxSeq = useRef(0);
   const loadInbox = useCallback(() => {
-    liveDuringLoad.current = [];
+    const seq = ++inboxSeq.current;
+    liveDuringLoad.current ??= new Set();
     api.listNotifications().then(
       (l) => {
-        const extra = (liveDuringLoad.current ?? []).filter((n) => !l.notifications.some((x) => x.id === n.id));
+        if (seq !== inboxSeq.current) return;
+        const live = liveDuringLoad.current ?? new Set<string>();
         liveDuringLoad.current = null;
+        // The current copies: an issue.deleted or a mark-read since then is already applied.
+        const extra = notificationsRef.current.filter((n) => live.has(n.id) && !l.notifications.some((x) => x.id === n.id));
         notificationsRef.current = [...extra, ...l.notifications];
         setNotifications(notificationsRef.current);
         setUnreadCount(l.unread_count + extra.filter((n) => !n.read_at).length);
       },
       () => {
-        liveDuringLoad.current = null; // the board works without it
+        if (seq === inboxSeq.current) liveDuringLoad.current = null; // the board works without it
       }
     );
   }, []);
@@ -263,7 +269,7 @@ export function App() {
         // Already listed (a reload after a reconnect got it first): count it once.
         if (notificationsRef.current.some((x) => x.id === n.id)) return;
         notificationsRef.current = [n, ...notificationsRef.current];
-        liveDuringLoad.current?.push(n);
+        liveDuringLoad.current?.add(n.id);
         setNotifications((prev) => (prev.some((x) => x.id === n.id) ? prev : [n, ...prev]));
         if (!n.read_at) setUnreadCount((c) => c + 1);
         return;

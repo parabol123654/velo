@@ -146,6 +146,41 @@ describe('Inbox QA', () => {
     expect(await screen.findByText(/changed the assignee of/)).toBeTruthy();
   });
 
+  it('drops a live notification whose issue is deleted while the inbox is loading', async () => {
+    let release!: (ns: Notification[]) => void;
+    listGate = new Promise((r) => (release = r));
+    const snapshot = [...notifications];
+    render(<App />);
+    await screen.findByText('Alpha');
+    await waitFor(() => expect(es).not.toBeNull());
+    send({ type: 'notification.created', payload: note('n3', 'assigned', { issue_id: 'i9', identifier: 'DEV-9', title: 'Gone' }) });
+    send({ type: 'issue.deleted', payload: { id: 'i9', identifier: 'DEV-9' } });
+    await act(async () => release(snapshot));
+    await waitFor(() => expect(badge()).toBe('2'));
+    await userEvent.click(inboxButton());
+    expect(screen.queryByText('Gone')).toBeNull();
+  });
+
+  it('keeps a live notification when two reloads overlap and the older answers first', async () => {
+    await ready();
+    act(() => es!.fire('connected'));
+    const snapshot = [...notifications];
+    let releaseA!: (ns: Notification[]) => void;
+    listGate = new Promise((r) => (releaseA = r));
+    act(() => es!.onerror!());
+    act(() => es!.fire('connected')); // reload A
+    let releaseB!: (ns: Notification[]) => void;
+    listGate = new Promise((r) => (releaseB = r));
+    act(() => es!.onerror!());
+    act(() => es!.fire('connected')); // reload B
+    await act(async () => releaseA(snapshot));
+    send({ type: 'notification.created', payload: note('n3', 'assigned') });
+    await act(async () => releaseB(snapshot)); // B's answer predates n3
+    await waitFor(() => expect(badge()).toBe('3'));
+    await userEvent.click(inboxButton());
+    expect(await screen.findByText(/changed the assignee of/)).toBeTruthy();
+  });
+
   it('counts a new notification after mark all read', async () => {
     await ready();
     await userEvent.click(inboxButton());
