@@ -119,7 +119,7 @@ expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest
 ok = hmac.compare_digest(expected, request.headers["X-Velo-Signature"])
 ```
 
-A delivery that fails (no 2xx reply within 10 seconds) is retried up to three times, after 1 second, 10 seconds and 1 minute (4 attempts in all, always to the webhook's current URL); Settings shows the latest result. Deliveries still waiting when Velo stops are not sent.
+A delivery that fails (no 2xx reply within 10 seconds) is retried up to three times, after 1 second, 10 seconds and 1 minute (4 attempts in all, always to the webhook's current URL); Settings shows the latest result. Deliveries still waiting when Velo stops are not sent. A retry resends the same body, `sent_at` included, so it can be a couple of minutes old; to stop a captured request from being replayed later, also reject one whose `sent_at` is more than about 5 minutes old.
 
 ## Backup
 
