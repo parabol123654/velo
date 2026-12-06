@@ -11,6 +11,7 @@ export function WebhooksSection({ projects }: { projects: Project[] }) {
   const [secret, setSecret] = useState('');
   const [copied, setCopied] = useState(false);
   const [msg, setMsg] = useState('');
+  const [msgOk, setMsgOk] = useState(false); // msg reports a success, not an error
 
   useEffect(() => {
     void api.listWebhooks().then(setHooks, (err) => setMsg(String(err instanceof Error ? err.message : err)));
@@ -19,9 +20,11 @@ export function WebhooksSection({ projects }: { projects: Project[] }) {
   // Run an action; show a server error (e.g. a bad URL) instead of failing silently.
   const act = async (fn: () => Promise<void>) => {
     setMsg('');
+    setMsgOk(false);
     try {
       await fn();
     } catch (err) {
+      setMsgOk(false);
       setMsg(err instanceof Error ? err.message : String(err));
     }
   };
@@ -82,7 +85,7 @@ export function WebhooksSection({ projects }: { projects: Project[] }) {
         </button>
       </form>
 
-      {msg && <div className="mb-3 text-xs text-rose-500">{msg}</div>}
+      {msg && <div className={`mb-3 text-xs ${msgOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>{msg}</div>}
 
       {secret && (
         <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 mb-3">
@@ -129,6 +132,7 @@ export function WebhooksSection({ projects }: { projects: Project[] }) {
                       void act(async () => {
                         const res = await api.testWebhook(w.id);
                         setMsg(res.error ? `Test failed: ${res.error}` : `Test delivered: HTTP ${res.status}`);
+                        setMsgOk(!res.error);
                         const fresh = await api.listWebhooks().catch(() => null);
                         if (fresh) setHooks(fresh);
                       })

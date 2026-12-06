@@ -53,6 +53,7 @@ type hookQueue struct {
 
 type delivery struct {
 	webhookID string
+	projectID string // of the event, checked again when it is sent
 	event     string
 	body      []byte
 	retries   int // retries already used
@@ -137,7 +138,7 @@ func (w *webhooks) event(eventType, projectID string, payload any) {
 		return
 	}
 	for _, id := range ids {
-		w.enqueue(&delivery{webhookID: id, event: eventType, body: body})
+		w.enqueue(&delivery{webhookID: id, projectID: projectID, event: eventType, body: body})
 	}
 }
 
@@ -186,8 +187,10 @@ func (w *webhooks) work(q *hookQueue) {
 }
 
 func (w *webhooks) deliver(q *hookQueue, d *delivery) {
-	t := w.target(d.webhookID) // the current URL and secret, also for a retry
-	if t == nil {              // deleted or disabled meanwhile
+	// The current URL and secret, also for a retry. Drop the event if the
+	// webhook was deleted, disabled or moved to another project meanwhile.
+	t := w.target(d.webhookID)
+	if t == nil || (t.ProjectID != "" && t.ProjectID != d.projectID) {
 		return
 	}
 	status, err := w.send(q.ctx, t, d.event, d.body)
@@ -238,7 +241,7 @@ func (w *webhooks) record(id string, status int, err error) {
 	if err != nil {
 		msg = err.Error()
 		if len(msg) > 500 {
-			msg = msg[:500]
+			msg = strings.ToValidUTF8(msg[:500], "")
 		}
 	}
 	if err := w.store.RecordWebhookDelivery(id, status, msg, time.Now()); err != nil {
