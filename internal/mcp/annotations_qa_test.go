@@ -184,8 +184,8 @@ func TestQAToolsListStableJSON(t *testing.T) {
 			t.Errorf("tools/list #%d differs from #0", i)
 		}
 	}
-	if hints := qaToolHints(t, rs[0].Result); len(hints) != 19 {
-		t.Errorf("%d tools, want 19", len(hints))
+	if hints := qaToolHints(t, rs[0].Result); len(hints) != 20 {
+		t.Errorf("%d tools, want 20", len(hints))
 	}
 }
 
