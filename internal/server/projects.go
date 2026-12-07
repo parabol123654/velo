@@ -355,6 +355,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.removeUploads(gone)
+	s.webhooks.reload() // its webhooks went with it
 	s.hub.Broadcast("project.deleted", p.ID, map[string]string{"id": p.ID, "key": p.Key})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
