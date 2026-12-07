@@ -182,14 +182,14 @@ func runServe(args []string) error {
 }
 
 // newHTTPServer wraps srv for velo serve. Shutdown ends the event streams,
-// which never finish on their own.
+// which never finish on their own, and the outgoing webhook deliveries.
 func newHTTPServer(addr string, srv *server.Server) *http.Server {
 	h := &http.Server{
 		Addr:              addr,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	h.RegisterOnShutdown(srv.Hub().Close)
+	h.RegisterOnShutdown(srv.Close)
 	return h
 }
 

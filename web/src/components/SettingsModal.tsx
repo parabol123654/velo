@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { X, KeyRound, Users, Database, Copy, Check, Trash2, Download, Upload } from 'lucide-react';
+import { X, KeyRound, Users, Database, Copy, Check, Trash2, Download, Upload, Webhook as WebhookIcon } from 'lucide-react';
 import { api, APIToken, Invite, Label, Project, tokenScopeLabel, unassignedNotice, User } from '../api';
+import { WebhooksSection } from './WebhooksSection';
 
 export function SettingsModal({
   open,
@@ -17,7 +18,7 @@ export function SettingsModal({
   labels: Label[];
   onRefresh: () => void;
 }) {
-  const [tab, setTab] = useState<'mcp' | 'team' | 'data'>('mcp');
+  const [tab, setTab] = useState<'mcp' | 'team' | 'data' | 'webhooks'>('mcp');
   const [tokens, setTokens] = useState<APIToken[]>([]);
   const [tokenName, setTokenName] = useState('Coding Agent MCP');
   const [tokenAccess, setTokenAccess] = useState<'read' | 'write'>('write');
@@ -172,6 +173,18 @@ export function SettingsModal({
             >
               <Database className="w-3.5 h-3.5" /> Labels & Data Portability
             </button>
+            {currentUser.role === 'admin' && (
+              <button
+                onClick={() => setTab('webhooks')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  tab === 'webhooks'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <WebhookIcon className="w-3.5 h-3.5" /> Webhooks
+              </button>
+            )}
           </div>
           <button onClick={onClose} className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer">
             <X className="w-4 h-4" />
@@ -294,6 +307,8 @@ export function SettingsModal({
               </div>
             </>
           )}
+
+          {tab === 'webhooks' && currentUser.role === 'admin' && <WebhooksSection projects={allProjects} />}
 
           {tab === 'team' && (
             <>

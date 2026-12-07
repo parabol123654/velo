@@ -107,6 +107,20 @@ Start Velo with `--github-secret <secret>`. In the GitHub repo, add a webhook (S
 
 Commits and pull requests that mention `DEV-42` get a comment on DEV-42. `Fixes`, `Closes` or `Resolves DEV-42` on the default branch, or in a pull request merged into it, moves the issue to Done. These comments are posted by a built-in "GitHub" user and name the commit author.
 
+## Outgoing webhooks
+
+To send issue and comment events to a chat tool or a script, an admin opens Settings > Webhooks, adds the URL (for every project or one), and copies the signing secret, which is shown only once. "Send test" posts a `webhook.test` event and shows the reply.
+
+Each event is a `POST` with a JSON body `{"type": "issue.updated", "payload": {...}, "sent_at": "..."}` and the headers `X-Velo-Event` and `X-Velo-Signature: sha256=<hex>`. Check the signature by computing HMAC-SHA256 of the raw body with the secret, for example in Python:
+
+```python
+import hashlib, hmac
+expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+ok = hmac.compare_digest(expected, request.headers["X-Velo-Signature"])
+```
+
+A delivery that fails (no 2xx reply within 10 seconds) is retried up to three times, after 1 second, 10 seconds and 1 minute (4 attempts in all, always to the webhook's current URL); Settings shows the latest result. Deliveries still waiting when Velo stops are not sent. A retry resends the same body, `sent_at` included, so it can be a couple of minutes old; to stop a captured request from being replayed later, also reject one whose `sent_at` is more than about 5 minutes old.
+
 ## Backup
 
 ```bash
