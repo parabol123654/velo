@@ -157,6 +157,7 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 	if b == nil || b.Project.Key == "" || b.Project.Name == "" {
 		return nil, fmt.Errorf("%w: invalid export bundle", ErrValidation)
 	}
+	s = s.quietly() // copying history is not news
 	// Comments by someone other than the importing user get a first line
 	// naming their author; read the name before anything is created.
 	var actorName string

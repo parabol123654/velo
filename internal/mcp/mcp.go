@@ -426,6 +426,25 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		}
 		return toPrettyJSON(hits), nil
 
+	case "list_notifications":
+		unreadOnly := false
+		if v, ok := args["unread_only"]; ok && v != nil {
+			b, isBool := v.(bool)
+			if !isBool {
+				return "", fmt.Errorf("unread_only must be a boolean")
+			}
+			unreadOnly = b
+		}
+		limit := 0
+		if l := intPtrArg(args, "limit"); l != nil && *l > 0 {
+			limit = *l
+		}
+		list, err := api.ListNotifications(unreadOnly, limit)
+		if err != nil {
+			return "", err
+		}
+		return toPrettyJSON(list), nil
+
 	case "delete_issue":
 		ref := strArg(args, "ref")
 		if ref == "" {
@@ -574,25 +593,26 @@ func negotiateVersion(asked string) string {
 // toolHints are each tool's MCP annotations: [readOnly, destructive,
 // idempotent]. No tool reaches outside Velo, so openWorldHint is false.
 var toolHints = map[string][3]bool{
-	"list_projects":  {true, false, true},
-	"get_project":    {true, false, true},
-	"list_users":     {true, false, true},
-	"list_issues":    {true, false, true},
-	"get_issue":      {true, false, true},
-	"search_issues":  {true, false, true},
-	"next_issue":     {true, false, true},
-	"export_project": {true, false, true},
-	"create_issue":   {false, false, false},
-	"add_comment":    {false, false, false},
-	"create_label":   {false, false, false},
-	"create_cycle":   {false, false, false},
-	"update_issue":   {false, true, true}, // overwrites fields
-	"update_cycle":   {false, true, true},
-	"check_item":     {false, false, true},
-	"link_issues":    {false, false, true},
-	"claim_issue":    {false, false, true},
-	"delete_issue":   {false, true, true},
-	"unlink_issues":  {false, true, true},
+	"list_projects":      {true, false, true},
+	"get_project":        {true, false, true},
+	"list_users":         {true, false, true},
+	"list_issues":        {true, false, true},
+	"get_issue":          {true, false, true},
+	"search_issues":      {true, false, true},
+	"next_issue":         {true, false, true},
+	"export_project":     {true, false, true},
+	"list_notifications": {true, false, true},
+	"create_issue":       {false, false, false},
+	"add_comment":        {false, false, false},
+	"create_label":       {false, false, false},
+	"create_cycle":       {false, false, false},
+	"update_issue":       {false, true, true}, // overwrites fields
+	"update_cycle":       {false, true, true},
+	"check_item":         {false, false, true},
+	"link_issues":        {false, false, true},
+	"claim_issue":        {false, false, true},
+	"delete_issue":       {false, true, true},
+	"unlink_issues":      {false, true, true},
 }
 
 func toolDefinitions() []map[string]any {
@@ -709,6 +729,17 @@ func toolList() []map[string]any {
 					"limit": map[string]any{"type": "integer", "description": "Max results (default 20)"},
 				},
 				"required": []string{"query"},
+			},
+		},
+		{
+			"name":        "list_notifications",
+			"description": "List your notifications, newest first, with the unread count: someone else commented on, changed the state of (kind \"state\"), or changed the assignee of (kind \"assigned\") an issue you watch or are assigned to. You watch issues you created, are assigned to or commented on. Listing does not mark them read.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"unread_only": map[string]any{"type": "boolean", "description": "Only unread notifications"},
+					"limit":       map[string]any{"type": "integer", "description": "Max results (default 50, at most 200)"},
+				},
 			},
 		},
 		{

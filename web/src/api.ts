@@ -160,6 +160,23 @@ export interface Activity {
   created_at: string;
 }
 
+// #7: someone else commented on, changed the state of, or changed the
+// assignee of an issue you watch or are assigned to.
+export interface Notification {
+  id: string;
+  user_id: string;
+  issue_id: string;
+  identifier: string;
+  title: string;
+  project_id: string;
+  project_key: string;
+  actor_id: string;
+  actor_name: string;
+  kind: 'comment' | 'state' | 'assigned' | string;
+  created_at: string;
+  read_at?: string;
+}
+
 export interface APIToken {
   id: string;
   user_id: string;
@@ -341,9 +358,14 @@ export const api = {
     req<SavedFilter>(`/api/filters/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteFilter: (id: string) => req<{ ok: boolean }>(`/api/filters/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getIssueDetail: (ref: string) =>
-    req<{ issue: Issue; comments: Comment[]; activities: Activity[] }>(
+    req<{ issue: Issue; comments: Comment[]; activities: Activity[]; watching?: boolean }>(
       `/api/issues/${encodeURIComponent(ref)}?detail=1`
     ),
+  setWatching: (ref: string, on: boolean) =>
+    req<{ watching: boolean }>(`/api/issues/${encodeURIComponent(ref)}/watch`, { method: on ? 'PUT' : 'DELETE' }),
+  listNotifications: () => req<{ notifications: Notification[]; unread_count: number }>('/api/notifications'),
+  markNotificationsRead: (which: { ids: string[] } | { all: true }) =>
+    req<{ unread_count: number }>('/api/notifications/read', { method: 'POST', body: JSON.stringify(which) }),
   createIssue: (payload: {
     project_ref: string;
     parent_ref?: string;

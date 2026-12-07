@@ -12,11 +12,12 @@ import (
 // destructive, and no tool reaches outside Velo.
 func TestEveryToolHasAllFourHints(t *testing.T) {
 	readOnly := map[string]bool{"list_projects": true, "get_project": true, "list_users": true, "list_issues": true,
-		"get_issue": true, "search_issues": true, "next_issue": true, "export_project": true}
+		"get_issue": true, "search_issues": true, "next_issue": true, "export_project": true,
+		"list_notifications": true}
 	destructive := map[string]bool{"update_issue": true, "update_cycle": true, "delete_issue": true, "unlink_issues": true}
 	nonIdempotent := map[string]bool{"create_issue": true, "add_comment": true, "create_label": true, "create_cycle": true}
 	tools := toolDefinitions()
-	if len(tools) != 19 {
+	if len(tools) != 20 {
 		t.Fatalf("%d tools; update this test when adding one", len(tools))
 	}
 	for _, tool := range tools {

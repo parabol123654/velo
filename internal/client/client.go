@@ -245,6 +245,19 @@ func (c *Client) SearchIssues(query string, limit int) ([]db.Issue, error) {
 	return out, c.do("GET", "/api/search?"+q.Encode(), nil, &out)
 }
 
+// ListNotifications reads the token user's inbox, newest first (#7).
+func (c *Client) ListNotifications(unreadOnly bool, limit int) (*db.NotificationList, error) {
+	q := url.Values{}
+	if unreadOnly {
+		q.Set("unread", "1")
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	var out db.NotificationList
+	return &out, c.do("GET", "/api/notifications?"+q.Encode(), nil, &out)
+}
+
 func (c *Client) DeleteIssue(ref string) error {
 	return c.do("DELETE", "/api/issues/"+url.PathEscape(ref), nil, nil)
 }

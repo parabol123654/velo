@@ -184,8 +184,8 @@ func TestQAToolsListStableJSON(t *testing.T) {
 			t.Errorf("tools/list #%d differs from #0", i)
 		}
 	}
-	if hints := qaToolHints(t, rs[0].Result); len(hints) != 19 {
-		t.Errorf("%d tools, want 19", len(hints))
+	if hints := qaToolHints(t, rs[0].Result); len(hints) != 20 {
+		t.Errorf("%d tools, want 20", len(hints))
 	}
 }
 
@@ -445,14 +445,15 @@ func qaCall(t *testing.T, api *client.Client, name string, args map[string]any) 
 func TestQAReadOnlyToolsLeaveDBUnchanged(t *testing.T) {
 	api, st := qaRichProject(t)
 	calls := map[string][]map[string]any{
-		"list_projects":  {{}},
-		"get_project":    {{"project": "VELO"}, {"project": "velo"}},
-		"list_users":     {{}},
-		"list_issues":    {{"project": "VELO"}, {"project": "VELO", "unblocked": true}, {"query": "label:agent"}},
-		"get_issue":      {{"ref": "VELO-1"}, {"ref": "velo-2"}},
-		"search_issues":  {{"query": "Schema"}},
-		"next_issue":     {{"project": "VELO"}, {"project": "VELO", "label": "agent"}},
-		"export_project": {{"project": "VELO"}, {"project": "VELO", "format": "json"}},
+		"list_projects":      {{}},
+		"get_project":        {{"project": "VELO"}, {"project": "velo"}},
+		"list_users":         {{}},
+		"list_issues":        {{"project": "VELO"}, {"project": "VELO", "unblocked": true}, {"query": "label:agent"}},
+		"get_issue":          {{"ref": "VELO-1"}, {"ref": "velo-2"}},
+		"search_issues":      {{"query": "Schema"}},
+		"next_issue":         {{"project": "VELO"}, {"project": "VELO", "label": "agent"}},
+		"export_project":     {{"project": "VELO"}, {"project": "VELO", "format": "json"}},
+		"list_notifications": {{}, {"unread_only": true, "limit": 5}},
 	}
 	hints := qaHints(t)
 	var readOnly []string

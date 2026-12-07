@@ -153,10 +153,23 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 	if err != nil {
 		return nil, err
 	}
+	// The creator and the assignee watch; the assignee hears of it.
+	var notes []string
+	for _, u := range []string{actorID, assigneeID} {
+		if err := watchTx(tx, issueID, u, now); err != nil {
+			return nil, err
+		}
+	}
+	if assigneeID != "" {
+		if notes, err = s.notifyTx(tx, issueID, actorID, "assigned", now); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.announce(notes)
 	return s.GetIssue(issueID)
 }
 
@@ -513,10 +526,44 @@ func (s *Store) UpdateIssue(actorID, ref string, patch UpdateIssueInput) (*Issue
 	if err := s.applyIssuePatch(tx, actorID, cur, patch); err != nil {
 		return nil, err
 	}
+	notes, err := s.notifyPatch(tx, actorID, cur)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.announce(notes)
 	return s.GetIssue(cur.ID)
+}
+
+// notifyPatch runs after applyIssuePatch in the same tx: a new assignee
+// watches, and watchers and the assignee hear of an assignee or state change.
+func (s *Store) notifyPatch(tx *sql.Tx, actorID string, cur *Issue) ([]string, error) {
+	after, err := issueInTx(tx, cur.ID)
+	if err != nil {
+		return nil, err
+	}
+	now := nowUTC()
+	var notes []string
+	if after.AssigneeID != cur.AssigneeID {
+		if err := watchTx(tx, cur.ID, after.AssigneeID, now); err != nil {
+			return nil, err
+		}
+		ids, err := s.notifyTx(tx, cur.ID, actorID, "assigned", now)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, ids...)
+	}
+	if after.StateID != cur.StateID {
+		ids, err := s.notifyTx(tx, cur.ID, actorID, "state", now)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, ids...)
+	}
+	return notes, nil
 }
 
 // issueInTx reads an issue through tx, so a change is based on the row as it
@@ -772,6 +819,14 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 	if err := linkAttachments(tx, authorID, iss.ID, body); err != nil {
 		return nil, err
 	}
+	// The author watches from now on; the other watchers hear of it.
+	if err := watchTx(tx, iss.ID, authorID, now); err != nil {
+		return nil, err
+	}
+	notes, err := s.notifyTx(tx, iss.ID, authorID, "comment", now)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(`UPDATE issues SET updated_at = ? WHERE id = ?`, now, iss.ID); err != nil {
 		return nil, err
 	}
@@ -788,6 +843,7 @@ func (s *Store) AddComment(authorID, issueRef, body string) (*Comment, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.announce(notes)
 	return &cm, nil
 }
 

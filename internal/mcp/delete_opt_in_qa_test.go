@@ -350,8 +350,8 @@ func TestQAToolsListContents(t *testing.T) {
 	if ann["destructiveHint"] != true || ann["readOnlyHint"] != false {
 		t.Errorf("delete_issue hints: %v", ann)
 	}
-	if len(full) != 19 || len(want) != 18 {
-		t.Errorf("want 19 tools with the flag and 18 without, got %d and %d", len(full), len(want))
+	if len(full) != 20 || len(want) != 19 {
+		t.Errorf("want 20 tools with the flag and 19 without, got %d and %d", len(full), len(want))
 	}
 	for _, id := range []string{"1", "2", "3"} {
 		if got := qaDelToolDefs(t, off[id]); !reflect.DeepEqual(got, want) {

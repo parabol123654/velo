@@ -71,6 +71,15 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 		log.Printf("delete expired sessions: %v", err)
 	}
 	s.hub.onBroadcast = s.webhooks.event
+	if _, err := store.DeleteOldNotifications(); err != nil {
+		log.Printf("delete old notifications: %v", err)
+	}
+	// A notification goes live to its user only (#7).
+	store.SetNotifyHook(func(ns []db.Notification) {
+		for _, n := range ns {
+			s.hub.BroadcastToUser("notification.created", n.UserID, n.ProjectID, n)
+		}
+	})
 	s.hub.stillValid = func(r *http.Request) bool {
 		_, _, err := s.authenticateRequest(r)
 		return err == nil
@@ -285,6 +294,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/filters", s.requireAuth(filtered, s.handleCreateFilter))
 	s.mux.HandleFunc("PATCH /api/filters/{id}", s.requireAuth(filtered, s.handleUpdateFilter))
 	s.mux.HandleFunc("DELETE /api/filters/{id}", s.requireAuth(filtered, s.handleDeleteFilter))
+	// Notifications belong to the user; a project-restricted token sees and
+	// marks only those of its projects.
+	s.mux.HandleFunc("GET /api/notifications", s.requireAuth(filtered, s.handleListNotifications))
+	s.mux.HandleFunc("POST /api/notifications/read", s.requireAuth(filtered, s.handleReadNotifications))
 	s.mux.HandleFunc("GET /api/tokens", s.requireAuth(sessionOnly, s.handleListTokens))
 	s.mux.HandleFunc("POST /api/tokens", s.requireAuth(sessionOnly, s.handleCreateToken))
 	s.mux.HandleFunc("DELETE /api/tokens/{id}", s.requireAuth(sessionOnly, s.handleDeleteToken))
@@ -332,6 +345,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/issues/{ref}", s.requireAuth(s.inProject("issue"), s.handleDeleteIssue))
 	s.mux.HandleFunc("GET /api/issues/{ref}/comments", s.requireAuth(s.inProject("issue"), s.handleListComments))
 	s.mux.HandleFunc("POST /api/issues/{ref}/comments", s.requireAuth(s.inProject("issue"), s.handleAddComment))
+	s.mux.HandleFunc("PUT /api/issues/{ref}/watch", s.requireAuth(s.inProject("issue"), s.handleWatchIssue))
+	s.mux.HandleFunc("DELETE /api/issues/{ref}/watch", s.requireAuth(s.inProject("issue"), s.handleUnwatchIssue))
 	s.mux.HandleFunc("GET /api/issues/{ref}/activities", s.requireAuth(s.inProject("issue"), s.handleListActivities))
 	s.mux.HandleFunc("POST /api/issues/{ref}/links", s.requireAuth(s.inProject("issue"), s.handleLinkIssues))
 	s.mux.HandleFunc("DELETE /api/issues/{ref}/links/{target}", s.requireAuth(s.inProject("issue"), s.handleUnlinkIssues))

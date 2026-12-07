@@ -18,6 +18,8 @@ type Event struct {
 	// projectID scopes the event for project-restricted API tokens; "" means
 	// not tied to a project (user events). Not sent to clients.
 	projectID string
+	// userID, if set, is the only user whose streams get the event.
+	userID string
 }
 
 // hiddenProject marks an event whose project could not be determined: only
@@ -43,6 +45,9 @@ func sessionKey(raw string) string {
 }
 
 func (c sseClient) wants(ev Event) bool {
+	if ev.userID != "" && ev.userID != c.userID {
+		return false
+	}
 	if c.projects == nil || ev.projectID == "" {
 		return true
 	}
@@ -151,7 +156,19 @@ func (h *SSEHub) Broadcast(eventType, projectID string, payload any) {
 	if h.onBroadcast != nil {
 		h.onBroadcast(eventType, projectID, payload)
 	}
-	ev := Event{Type: eventType, Payload: payload, projectID: projectID}
+	h.send(Event{Type: eventType, Payload: payload, projectID: projectID})
+}
+
+// BroadcastToUser sends an event only to userID's streams allowed to see
+// projectID. An empty userID reaches nobody. It triggers no webhook.
+func (h *SSEHub) BroadcastToUser(eventType, userID, projectID string, payload any) {
+	if userID == "" {
+		return
+	}
+	h.send(Event{Type: eventType, Payload: payload, projectID: projectID, userID: userID})
+}
+
+func (h *SSEHub) send(ev Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch, c := range h.clients {

@@ -115,10 +115,16 @@ func (s *Server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		watching, err := s.store.IsWatching(currentUser(r).ID, iss.ID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"issue":      iss,
 			"comments":   comments,
 			"activities": activities,
+			"watching":   watching,
 		})
 		return
 	}
