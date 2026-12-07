@@ -48,6 +48,22 @@ import { applyEvent, LiveEvent } from './live';
 import { dropPosition } from './board';
 import { applyTheme, loadTheme, saveTheme, systemQuery, Theme } from './theme';
 
+// Cards carry their identifier under this type, so text dragged in from
+// elsewhere is not taken for an issue.
+const ISSUE_DRAG_TYPE = 'application/x-velo-issue';
+
+// Where a card sits on the board: the fields a drag changes.
+type CardPlace = Pick<Issue, 'state_id' | 'state_name' | 'state_category' | 'state_color' | 'position'>;
+const placeOf = (i: CardPlace): CardPlace => ({
+  state_id: i.state_id,
+  state_name: i.state_name,
+  state_category: i.state_category,
+  state_color: i.state_color,
+  position: i.position,
+});
+// The drags of one card still waiting for the server.
+type CardMove = { seq: number; inFlight: number; base: CardPlace };
+
 type ViewMode = 'board' | 'list' | 'backlog' | 'cycles';
 
 export function App() {
@@ -78,6 +94,8 @@ export function App() {
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
   const [selectedIssueRef, setSelectedIssueRef] = useState<string | null>(null);
   const [focusedIdx, setFocusedIdx] = useState<number>(0);
+  const [moveError, setMoveError] = useState(''); // why the last board move was refused
+  const moveSeq = useRef(new Map<string, CardMove>()); // issue ID -> its drags in flight
   const [sseConnected, setSseConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
 
@@ -400,6 +418,28 @@ export function App() {
     });
   }, [issues, view, filterCycle, filterAssignee, query, queryMatch, queryError, activeKey]);
 
+  // The issues in the order they are shown: on the board column by column,
+  // each top to bottom; elsewhere the list order. j/k and Enter follow it.
+  const navIssues = useMemo(
+    () =>
+      view === 'cycles'
+        ? [] // the cycles view shows no issues
+        : view === 'board'
+          ? states.flatMap((st) =>
+              filteredIssues.filter((i) => i.state_id === st.id).sort((a, b) => a.position - b.position)
+            )
+          : filteredIssues,
+    [view, states, filteredIssues]
+  );
+
+  // A refused move belongs to the project it happened in.
+  useEffect(() => setMoveError(''), [activeKey]);
+
+  // When a filter or an update leaves fewer issues, keep the highlight on one.
+  useEffect(() => {
+    setFocusedIdx((i) => Math.min(i, Math.max(0, navIssues.length - 1)));
+  }, [navIssues.length]);
+
   // Linear-style global keyboard shortcuts
   useEffect(() => {
     if (!user) return;
@@ -419,9 +459,14 @@ export function App() {
         setCmdOpen((v) => !v);
         return;
       }
+      // Ctrl+C copies, Alt+J types a letter: the bare-key shortcuts below
+      // leave keys pressed with a modifier alone.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (inInput || cmdOpen || settingsOpen || newIssueOpen || newProjectOpen || selectedIssueRef) {
         return;
       }
+      // The Inbox hides the board, so moving through it there would be blind.
+      const boardShown = !inboxOpen;
 
       if (e.key === '/') {
         e.preventDefault();
@@ -430,15 +475,15 @@ export function App() {
         e.preventDefault();
         setNewIssueDefaultState('');
         setNewIssueOpen(true);
-      } else if (e.key === 'j' && filteredIssues.length > 0) {
+      } else if (boardShown && e.key === 'j' && navIssues.length > 0) {
         e.preventDefault();
-        setFocusedIdx((i) => Math.min(filteredIssues.length - 1, i + 1));
-      } else if (e.key === 'k' && filteredIssues.length > 0) {
+        setFocusedIdx((i) => Math.min(navIssues.length - 1, i + 1));
+      } else if (boardShown && e.key === 'k' && navIssues.length > 0) {
         e.preventDefault();
         setFocusedIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Enter' && !onControl && filteredIssues[focusedIdx]) {
+      } else if (boardShown && e.key === 'Enter' && !onControl && navIssues[focusedIdx]) {
         e.preventDefault();
-        setSelectedIssueRef(filteredIssues[focusedIdx].identifier);
+        setSelectedIssueRef(navIssues[focusedIdx].identifier);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -451,7 +496,8 @@ export function App() {
     newIssueOpen,
     newProjectOpen,
     selectedIssueRef,
-    filteredIssues,
+    inboxOpen,
+    navIssues,
     focusedIdx,
   ]);
 
@@ -501,6 +547,7 @@ export function App() {
 
   const changeView = (v: ViewMode) => {
     setInboxOpen(false);
+    setMoveError('');
     setView(v);
   };
 
@@ -537,7 +584,32 @@ export function App() {
   };
 
   // Dropped on a card (targetIdent): it takes that card's place; on the column: last.
+  // If the server refuses, the card goes back and the reason is shown.
   const handleDropOnColumn = async (issueIdent: string, targetStateId: string, targetIdent?: string) => {
+    const before = issuesRef.current.find((it) => it.identifier === issueIdent);
+    if (!before) return; // not a card of this board
+    const projectAtDrag = projectIdRef.current;
+    setMoveError('');
+    // Each drag of a card gets a number; only the latest drag's answer is
+    // applied or undone, so an older answer arriving late changes nothing.
+    // `base` is the card's place as the server last confirmed it: a refused
+    // latest drag goes back there, not to the place an earlier drag (maybe
+    // refused too) showed.
+    const prevMove = moveSeq.current.get(before.id);
+    const move: CardMove = {
+      seq: (prevMove?.seq ?? 0) + 1,
+      inFlight: (prevMove?.inFlight ?? 0) + 1,
+      base: prevMove && prevMove.inFlight > 0 ? prevMove.base : placeOf(before),
+    };
+    moveSeq.current.set(before.id, move);
+    const seq = move.seq;
+    const latest = () => moveSeq.current.get(before.id)?.seq === seq;
+    const settled = (confirmed?: CardPlace) => {
+      const m = moveSeq.current.get(before.id);
+      if (!m) return;
+      if (confirmed) m.base = confirmed;
+      if (--m.inFlight === 0) moveSeq.current.delete(before.id);
+    };
     const newPos = dropPosition(
       filteredIssues.filter((i) => i.state_id === targetStateId),
       issueIdent,
@@ -563,9 +635,34 @@ export function App() {
       );
     }
     // Reconcile with the server's version; SSE (issue.updated) delivers the same card to other clients.
-    const saved = await api.updateIssue(issueIdent, { state_id: targetStateId, position: newPos });
-    setIssues((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
+    try {
+      const saved = await api.updateIssue(issueIdent, { state_id: targetStateId, position: newPos });
+      const isLatest = latest();
+      settled(placeOf(saved));
+      if (isLatest) setIssues((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      const isLatest = latest();
+      const base = moveSeq.current.get(before.id)?.base ?? placeOf(before);
+      settled();
+      // The user has switched project since: nothing to put back or say there.
+      if (projectIdRef.current !== projectAtDrag) return;
+      if (!isLatest) {
+        // A later drag decides where the card goes; still say this one failed.
+        setMoveError(`An earlier move of ${before.identifier} (${before.title}) was refused: ${why}.`);
+        return;
+      }
+      // Put back only what the drag changed, and only if nothing newer (a
+      // live update) replaced the card meanwhile.
+      setIssues((prev) =>
+        prev.map((it) =>
+          it.id === before.id && it.state_id === targetStateId && it.position === newPos ? { ...it, ...base } : it
+        )
+      );
+      setMoveError(`Could not move ${before.identifier} (${before.title}): ${why}. It is back where it was.`);
+    }
   };
+
 
   const handleCreateCycle = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -902,6 +999,16 @@ export function App() {
               </button>
             </header>
 
+            {moveError && (
+              <div role="alert" className="mx-6 mt-4 px-3 py-2 rounded bg-raised flex items-start gap-2 t-table text-fg">
+                <Glyph kind="stopped" className="mt-1" />
+                <span className="flex-1">{moveError}</span>
+                <button onClick={() => setMoveError('')} className="btn px-2 t-meta cursor-pointer">
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* View Body */}
             {view === 'board' && (
               <div className="flex-1 overflow-x-auto p-6">
@@ -918,7 +1025,7 @@ export function App() {
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={(e) => {
                           e.preventDefault();
-                          const ident = e.dataTransfer.getData('text/plain');
+                          const ident = e.dataTransfer.getData(ISSUE_DRAG_TYPE);
                           if (ident) void handleDropOnColumn(ident, st.id);
                         }}
                         className="w-72 flex flex-col rounded-lg bg-raised/40"
@@ -944,19 +1051,20 @@ export function App() {
                           {colIssues.map((iss) => {
                             const prio = getPriorityMeta(iss.priority);
                             const faded = isFaded(iss);
-                            const focused = filteredIssues[focusedIdx]?.id === iss.id;
+                            const focused = navIssues[focusedIdx]?.id === iss.id;
                             return (
                               <div
                                 key={iss.id}
                                 draggable
                                 onDragStart={(e) => {
-                                  e.dataTransfer.setData('text/plain', iss.identifier);
+                                  e.dataTransfer.setData(ISSUE_DRAG_TYPE, iss.identifier);
+                                  e.dataTransfer.setData('text/plain', iss.identifier); // for drops outside Velo
                                 }}
                                 onDragOver={(e) => e.preventDefault()}
                                 onDrop={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  const ident = e.dataTransfer.getData('text/plain');
+                                  const ident = e.dataTransfer.getData(ISSUE_DRAG_TYPE);
                                   if (ident && ident !== iss.identifier) {
                                     void handleDropOnColumn(ident, st.id, iss.identifier);
                                   }

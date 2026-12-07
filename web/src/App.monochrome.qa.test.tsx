@@ -512,8 +512,9 @@ describe('keyboard', () => {
     const highlighted = () =>
       Array.from(document.querySelectorAll('[draggable]')).filter((c) => c.classList.contains('bg-raised')).map((c) => c.querySelector('.t-body')!.textContent);
     expect(highlighted()).toEqual(['Bk item']);
+    // J/K follow the board as shown: Backlog, then Todo top to bottom.
     await userEvent.keyboard('jj');
-    expect(highlighted()).toEqual(['Ip item']);
+    expect(highlighted()).toEqual(['Future item']);
     await userEvent.keyboard('k');
     expect(highlighted()).toEqual(['Td item']);
     await userEvent.keyboard('{Enter}');
