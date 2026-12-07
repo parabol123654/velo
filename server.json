@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.parabol123654/velo",
+  "title": "Velo",
+  "description": "Self-hosted issue tracker for small teams and coding agents: issues, boards, cycles and checklists.",
+  "websiteUrl": "https://github.com/parabol123654/velo",
+  "repository": {
+    "url": "https://github.com/parabol123654/velo",
+    "source": "github"
+  },
+  "version": "0.4.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/parabol123654/velo:v0.4.0",
+      "transport": { "type": "stdio" },
+      "runtimeArguments": [
+        { "type": "named", "name": "--entrypoint", "value": "velo" }
+      ],
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "environmentVariables": [
+        {
+          "name": "VELO_URL",
+          "description": "Address of a running Velo server, as seen from the container, e.g. http://host.docker.internal:8080",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "VELO_TOKEN",
+          "description": "Velo API token (Settings, API & MCP), ideally limited to the projects the agent works on",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
