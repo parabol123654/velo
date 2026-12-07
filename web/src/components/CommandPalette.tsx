@@ -74,7 +74,6 @@ export function CommandPalette({
     },
     {
       label: 'Switch to kanban board',
-      shortcut: '1',
       icon: LayoutGrid,
       run: () => {
         onClose();
@@ -83,7 +82,6 @@ export function CommandPalette({
     },
     {
       label: 'Switch to issue list',
-      shortcut: '2',
       icon: List,
       run: () => {
         onClose();
@@ -92,7 +90,6 @@ export function CommandPalette({
     },
     {
       label: 'Settings, API tokens & MCP config',
-      shortcut: ',',
       icon: Settings,
       run: () => {
         onClose();
@@ -101,7 +98,6 @@ export function CommandPalette({
     },
     {
       label: 'Next theme (system → light → dark)',
-      shortcut: 'T',
       icon: SunMoon,
       run: () => {
         onClose();
@@ -197,7 +193,7 @@ export function CommandPalette({
                     <Icon className="w-4 h-4 text-muted" aria-hidden />
                     <span>{act.label}</span>
                   </div>
-                  <span className="t-meta">{act.shortcut}</span>
+                  {act.shortcut && <span className="t-meta">{act.shortcut}</span>}
                 </button>
               );
             })
