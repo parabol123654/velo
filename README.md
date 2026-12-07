@@ -101,6 +101,22 @@ Give each agent its own API token (Settings), limited to the projects it works o
 }
 ```
 
+From the release image instead of a binary (the server address as the container sees it):
+
+```json
+{
+  "mcpServers": {
+    "velo": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--entrypoint", "velo", "-e", "VELO_URL", "-e", "VELO_TOKEN", "ghcr.io/parabol123654/velo:v0.4.0", "mcp"],
+      "env": { "VELO_URL": "http://host.docker.internal:8080", "VELO_TOKEN": "velo_xxx" }
+    }
+  }
+}
+```
+
+[server.json](./server.json) describes the same in the [MCP Registry](https://github.com/modelcontextprotocol/registry) format, so registries and MCP clients can start the server without reading this page.
+
 `delete_issue` is off by default, since deletion is permanent and an agent can be talked into it by text in an issue; add `"--allow-delete"` to `args` to turn it on.
 
 A typical loop: `next_issue` → `claim_issue` → work → `check_item` per acceptance criterion → `add_comment` → `update_issue` to In Review. The `work_on_issue` prompt walks an agent through it. Tools, resources and prompts: [SPEC.md](./SPEC.md#integrations).

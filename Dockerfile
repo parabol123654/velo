@@ -25,6 +25,8 @@ FROM alpine:3.21
 LABEL org.opencontainers.image.source=https://github.com/parabol123654/velo
 LABEL org.opencontainers.image.description="Velo: a self-hosted issue tracker for small teams and their coding agents"
 LABEL org.opencontainers.image.licenses=MIT
+# The MCP Registry checks that the image belongs to the server.json name.
+LABEL io.modelcontextprotocol.server.name="io.github.parabol123654/velo"
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 velo \
     && adduser -S -D -u 10001 -G velo velo \
