@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Zap } from 'lucide-react';
 import { api, User } from '../api';
+import { Glyph } from './Glyph';
 
 export function AuthScreen({
   hasUsers,
@@ -41,69 +41,67 @@ export function AuthScreen({
     }
   };
 
+  const inputClass = 'input w-full px-3 py-2 t-body';
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-8 shadow-xl">
-        <div className="flex items-center gap-2.5 mb-6">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm">
-            <Zap className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Velo</h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Local-first tracker for devs & AI agents</p>
-          </div>
-        </div>
+    <div className="min-h-screen flex items-center justify-center bg-bg px-4 py-16">
+      <div className="w-full max-w-sm">
+        <h1 className="t-title mb-2">Velo</h1>
+        <p className="t-body text-muted mb-12">Local-first tracker for developers and AI agents</p>
 
-        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
+        <h2 className="t-section mb-1">
           {mode === 'setup'
-            ? 'Create initial admin account'
+            ? 'Create the admin account'
             : mode === 'invite'
-              ? 'Accept team invitation'
-              : 'Sign in to workspace'}
+              ? 'Accept the team invitation'
+              : 'Sign in to your workspace'}
         </h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-5">
+        <p className="t-body text-muted mb-6">
           {mode === 'setup'
-            ? 'First-run setup: your data stays 100% local in SQLite.'
+            ? 'First-run setup. Your data stays local, in SQLite on this machine.'
             : mode === 'invite'
-              ? 'Complete your account details to join this Velo workspace.'
-              : 'Session stays active for 30 days on this device.'}
+              ? 'Enter your details to join this Velo workspace.'
+              : 'You stay signed in for 30 days on this device.'}
         </p>
 
         {error && (
-          <div className="mb-4 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
-            {error}
+          <div role="alert" className="mb-6 flex items-start gap-2 t-body text-fg">
+            <Glyph kind="stopped" className="mt-[5px]" />
+            <div>
+              <div>{error}</div>
+              {!/too many/i.test(error) && <div className="t-meta">Check the details and try again.</div>}
+            </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {(mode === 'setup' || mode === 'invite') && (
-            <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Name</label>
+            <label className="block">
+              <span className="block t-meta mb-1">Name</span>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ada Lovelace"
-                className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                className={inputClass}
               />
-            </div>
+            </label>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Email</label>
+          <label className="block">
+            <span className="block t-meta mb-1">Email</span>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="dev@local.team"
-              className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+              className={inputClass}
             />
-          </div>
+          </label>
 
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Password</label>
+          <label className="block">
+            <span className="block t-meta mb-1">Password</span>
             <input
               type="password"
               required
@@ -111,22 +109,22 @@ export function AuthScreen({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="6 characters to 72 bytes"
-              className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+              className={inputClass}
             />
-          </div>
+          </label>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition disabled:opacity-50 cursor-pointer"
+            className="btn-primary w-full py-2 mt-2 t-body font-medium cursor-pointer"
           >
             {loading
               ? 'Please wait...'
               : mode === 'setup'
-                ? 'Initialize Workspace'
+                ? 'Initialize workspace'
                 : mode === 'invite'
-                  ? 'Join Workspace'
-                  : 'Sign In'}
+                  ? 'Join workspace'
+                  : 'Sign in'}
           </button>
         </form>
       </div>

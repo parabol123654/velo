@@ -36,7 +36,7 @@ async function importFile(content: string) {
   const { container } = render(
     <SettingsModal open onClose={onClose} currentUser={me} currentProject={null} labels={[]} onRefresh={onRefresh} />,
   );
-  await userEvent.click(screen.getByText('Labels & Data Portability'));
+  await userEvent.click(screen.getByText('Labels and data'));
   const input = container.querySelector('input[type="file"]') as HTMLInputElement;
   // jsdom's File has no text(); give the one the handler reads.
   const file = new File([content], 'b.json', { type: 'application/json' });

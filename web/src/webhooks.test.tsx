@@ -73,7 +73,7 @@ describe('Settings webhooks', () => {
     await screen.findByText('https://chat.example.com/hook');
     await userEvent.type(screen.getByPlaceholderText('https://example.com/velo-hook'), 'https://ci.example.com/x');
     await userEvent.selectOptions(screen.getByLabelText('Webhook project'), 'DEV');
-    await userEvent.click(screen.getByText('Add Webhook'));
+    await userEvent.click(screen.getByText('Add webhook'));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/webhooks')).toBe(true));
     const post = calls.find((c) => c.method === 'POST' && c.path === '/api/webhooks');
     expect(post?.body).toEqual({ url: 'https://ci.example.com/x', project: 'DEV' });

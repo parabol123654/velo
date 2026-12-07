@@ -31,7 +31,7 @@ function renderInline(text: string): React.ReactNode[] {
             <img
               src={url}
               alt={alt}
-              className="max-h-72 rounded-lg border border-zinc-200 dark:border-zinc-800 object-contain bg-zinc-950/30"
+              className="max-h-72 rounded-lg object-contain bg-raised"
             />
           </a>
         );
@@ -43,7 +43,7 @@ function renderInline(text: string): React.ReactNode[] {
             href={url}
             target="_blank"
             rel="noreferrer"
-            className="text-indigo-500 dark:text-indigo-400 underline underline-offset-2 hover:opacity-80"
+            className="text-fg underline underline-offset-2 hover:text-strong"
           >
             {alt || url}
           </a>
@@ -61,7 +61,7 @@ function renderInline(text: string): React.ReactNode[] {
             href={url}
             target="_blank"
             rel="noreferrer"
-            className="text-indigo-500 dark:text-indigo-400 underline underline-offset-2 hover:opacity-80"
+            className="text-fg underline underline-offset-2 hover:text-strong"
           >
             {label}
           </a>
@@ -72,7 +72,7 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 font-mono text-[0.85em] text-pink-600 dark:text-pink-300"
+          className="px-1 rounded bg-raised text-[13px] text-fg"
         >
           {part.slice(1, -1)}
         </code>
@@ -80,7 +80,7 @@ function renderInline(text: string): React.ReactNode[] {
     }
     if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
       return (
-        <strong key={idx} className="font-semibold text-zinc-900 dark:text-zinc-100">
+        <strong key={idx} className="font-medium text-strong">
           {part.slice(2, -2)}
         </strong>
       );
@@ -145,7 +145,7 @@ export function MarkdownView({
   onToggleChecklist?: (nextContent: string, target: ChecklistTarget) => void;
 }) {
   if (!content.trim()) {
-    return <p className="text-sm text-zinc-400 dark:text-zinc-500 italic">No description provided.</p>;
+    return <p className="t-body text-muted">No description provided.</p>;
   }
 
   const lines = content.split('\n');
@@ -173,7 +173,7 @@ export function MarkdownView({
       blocks.push(
         <pre
           key={`code-${i}`}
-          className="my-2 p-3 rounded-lg bg-zinc-900 text-zinc-100 border border-zinc-800 overflow-x-auto text-xs font-mono leading-relaxed"
+          className="my-2 p-3 rounded-lg bg-raised text-fg overflow-x-auto t-table whitespace-pre"
         >
           <code>{codeLines.join('\n')}</code>
         </pre>
@@ -188,7 +188,7 @@ export function MarkdownView({
 
     if (line.startsWith('### ')) {
       blocks.push(
-        <h3 key={i} className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mt-3 mb-1">
+        <h3 key={i} className="text-[14px] leading-[22px] font-medium text-strong mt-4 mb-1">
           {renderInline(line.slice(4))}
         </h3>
       );
@@ -197,7 +197,7 @@ export function MarkdownView({
     }
     if (line.startsWith('## ')) {
       blocks.push(
-        <h2 key={i} className="text-base font-semibold text-zinc-900 dark:text-zinc-100 mt-3 mb-1">
+        <h2 key={i} className="text-[16px] leading-[24px] font-medium text-strong mt-4 mb-1">
           {renderInline(line.slice(3))}
         </h2>
       );
@@ -206,7 +206,7 @@ export function MarkdownView({
     }
     if (line.startsWith('# ')) {
       blocks.push(
-        <h1 key={i} className="text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-3 mb-1">
+        <h1 key={i} className="t-section mt-4 mb-1">
           {renderInline(line.slice(2))}
         </h1>
       );
@@ -218,7 +218,7 @@ export function MarkdownView({
       blocks.push(
         <blockquote
           key={i}
-          className="border-l-2 border-indigo-500/60 pl-3 my-1.5 text-sm text-zinc-600 dark:text-zinc-400"
+          className="border-l border-line pl-3 my-2 t-body text-muted"
         >
           {renderInline(line.slice(2))}
         </blockquote>
@@ -236,16 +236,16 @@ export function MarkdownView({
       blocks.push(
         <label
           key={i}
-          className="flex items-start gap-2 py-0.5 text-sm cursor-pointer select-none group"
+          className="flex items-start gap-2 py-0.5 t-body cursor-pointer select-none"
         >
           <input
             type="checkbox"
             checked={checked}
             disabled={!onToggleChecklist}
             onChange={() => toggleLine(lineIdx, checked)}
-            className="mt-1 rounded border-zinc-400 dark:border-zinc-600 accent-indigo-500 cursor-pointer"
+            className="mt-1 rounded accent-strong grayscale cursor-pointer"
           />
-          <span className={checked ? 'line-through text-zinc-400 dark:text-zinc-500' : 'text-zinc-800 dark:text-zinc-200'}>
+          <span className={checked ? 'line-through text-dim' : 'text-fg'}>
             {renderInline(taskMatch[2].trim())}
           </span>
         </label>
@@ -257,8 +257,8 @@ export function MarkdownView({
     const bulletMatch = line.match(/^\s*[-*]\s+(.*)$/);
     if (bulletMatch) {
       blocks.push(
-        <div key={i} className="flex items-start gap-2 py-0.5 text-sm text-zinc-800 dark:text-zinc-200">
-          <span className="text-zinc-400 mt-0.5">•</span>
+        <div key={i} className="flex items-start gap-2 py-0.5 t-body text-fg">
+          <span className="text-muted" aria-hidden="true">•</span>
           <div>{renderInline(bulletMatch[1])}</div>
         </div>
       );
@@ -267,7 +267,7 @@ export function MarkdownView({
     }
 
     blocks.push(
-      <p key={i} className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300 my-1">
+      <p key={i} className="t-body text-fg my-1">
         {renderInline(line)}
       </p>
     );
@@ -337,16 +337,15 @@ export function MarkdownEditor({
   };
 
   return (
-    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 overflow-hidden">
-      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/90 text-xs">
+    <div className="rounded bg-raised border border-line-strong overflow-hidden">
+      <div className="flex items-center justify-between px-2 py-1 border-b border-line t-meta">
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setTab('write')}
+            aria-pressed={tab === 'write'}
             className={`flex items-center gap-1 px-2 py-1 rounded ${
-              tab === 'write'
-                ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium'
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+              tab === 'write' ? 'bg-surface text-fg' : 'text-muted hover:text-fg'
             }`}
           >
             <Edit3 className="w-3 h-3" /> Write
@@ -354,10 +353,9 @@ export function MarkdownEditor({
           <button
             type="button"
             onClick={() => setTab('preview')}
+            aria-pressed={tab === 'preview'}
             className={`flex items-center gap-1 px-2 py-1 rounded ${
-              tab === 'preview'
-                ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium'
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+              tab === 'preview' ? 'bg-surface text-fg' : 'text-muted hover:text-fg'
             }`}
           >
             <Eye className="w-3 h-3" /> Preview
@@ -380,10 +378,10 @@ export function MarkdownEditor({
             type="button"
             onClick={() => fileRef.current?.click()}
             disabled={uploading}
-            className="flex items-center gap-1 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+            className="flex items-center gap-1 px-2 py-1 rounded text-muted hover:text-fg"
           >
             <ImagePlus className="w-3.5 h-3.5" />
-            <span>{uploading ? 'Uploading...' : 'Attach / Paste Image'}</span>
+            <span>{uploading ? 'Uploading...' : 'Attach or paste image'}</span>
           </button>
         </div>
       </div>
@@ -402,7 +400,7 @@ export function MarkdownEditor({
             }
           }}
           placeholder={placeholder}
-          className="w-full p-3 text-sm bg-transparent text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none resize-y font-sans"
+          className="block w-full p-3 t-body bg-transparent text-fg placeholder:text-muted resize-y"
         />
       ) : (
         <div className="p-3 min-h-[100px]">

@@ -1,6 +1,13 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
 import { api, Cycle } from '../api';
+import { Glyph, GlyphKind } from './Glyph';
+
+const STATUS: Record<Cycle['status'], { glyph: GlyphKind; label: string }> = {
+  active: { glyph: 'progress', label: 'Active' },
+  upcoming: { glyph: 'ready', label: 'Upcoming' },
+  completed: { glyph: 'done', label: 'Completed' },
+};
 
 // The Cycles view. Its drafts live in App, so they survive switching views.
 export function CyclesView({
@@ -29,94 +36,107 @@ export function CyclesView({
   onOpenBoard: () => void;
 }) {
   return (
-    <div className="flex-1 overflow-y-auto p-6 max-w-4xl space-y-6">
-      <form
-        onSubmit={handleCreateCycle}
-        className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 flex flex-wrap items-end gap-3"
-      >
+    <div className="flex-1 overflow-y-auto p-6 max-w-4xl space-y-8">
+      <form onSubmit={handleCreateCycle} className="p-4 rounded-lg bg-surface flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-48">
-          <label className="block text-xs text-zinc-400 mb-1">Sprint / Cycle Name</label>
+          <label htmlFor="cycle-name" className="block t-meta mb-1">
+            Cycle name
+          </label>
           <input
+            id="cycle-name"
             type="text"
             required
             value={cycleName}
             onChange={(e) => setCycleName(e.target.value)}
             placeholder="Sprint 1 — Core MVP"
-            className="w-full px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
+            className="input w-full px-3 py-1.5 t-table"
           />
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Start Date</label>
+          <label htmlFor="cycle-start" className="block t-meta mb-1">
+            Start date
+          </label>
           <input
+            id="cycle-start"
             type="date"
             value={cycleStart}
             onChange={(e) => setCycleStart(e.target.value)}
-            className="px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
+            className="input px-3 py-1.5 t-table"
           />
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">End Date</label>
+          <label htmlFor="cycle-end" className="block t-meta mb-1">
+            End date
+          </label>
           <input
+            id="cycle-end"
             type="date"
             value={cycleEnd}
             onChange={(e) => setCycleEnd(e.target.value)}
-            className="px-3 py-1.5 rounded-lg text-xs border border-zinc-300 dark:border-zinc-700 bg-transparent"
+            className="input px-3 py-1.5 t-table"
           />
         </div>
-        <button
-          type="submit"
-          className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
-        >
-          + Create Cycle
+        <button type="submit" className="btn-secondary px-4 py-1.5 t-table font-medium cursor-pointer">
+          Create cycle
         </button>
       </form>
 
-      <div className="grid gap-3">
+      <div className="space-y-4">
         {cycles.length === 0 ? (
-          <p className="text-xs text-zinc-400">No cycles created yet.</p>
+          <p className="t-meta">No cycles created yet.</p>
         ) : (
           cycles.map((c) => {
             const pct = c.issue_count > 0 ? Math.round((c.completed_count / c.issue_count) * 100) : 0;
+            const st = STATUS[c.status] ?? STATUS.upcoming;
             return (
-              <div
-                key={c.id}
-                className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 flex items-center justify-between gap-4"
-              >
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm">{c.name}</span>
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-500 capitalize">
-                      {c.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400">
-                    {c.start_date || '—'} → {c.end_date || '—'} • {c.completed_count}/{c.issue_count} completed ({pct}%)
-                  </p>
-                  <div className="w-full max-w-xs h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-                    <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
+              <section key={c.id} aria-label={c.name} className="p-4 rounded-lg bg-surface space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <h3 className="t-section truncate min-w-0">{c.name}</h3>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => {
+                        setFilterCycle(c.id);
+                        onOpenBoard();
+                      }}
+                      className="btn px-3 py-1.5 t-table cursor-pointer"
+                    >
+                      Open board
+                    </button>
+                    <button
+                      title="Delete cycle (its issues stay)"
+                      aria-label={`Delete cycle ${c.name}`}
+                      onClick={() => {
+                        if (!confirm(`Delete cycle ${c.name}? Its issues stay, without a cycle.`)) return;
+                        if (filterCycle === c.id) setFilterCycle('');
+                        void api.deleteCycle(c.id);
+                      }}
+                      className="btn p-2 text-muted cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                    </button>
                   </div>
                 </div>
-                <button
-                  onClick={() => {
-                    setFilterCycle(c.id);
-                    onOpenBoard();
-                  }}
-                  className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                >
-                  Open Board →
-                </button>
-                <button
-                  title="Delete cycle (its issues stay)"
-                  onClick={() => {
-                    if (!confirm(`Delete cycle ${c.name}? Its issues stay, without a cycle.`)) return;
-                    if (filterCycle === c.id) setFilterCycle('');
-                    void api.deleteCycle(c.id);
-                  }}
-                  className="p-1.5 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                <div className="flex items-end justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <p className="flex items-center gap-2 t-table text-fg">
+                      <Glyph kind={st.glyph} />
+                      <span>{st.label}</span>
+                    </p>
+                    <p className="t-meta">
+                      {c.start_date || '—'} → {c.end_date || '—'}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="t-number">{pct}%</p>
+                    <p className="t-meta">
+                      {c.completed_count} of {c.issue_count} done
+                    </p>
+                  </div>
+                </div>
+                <div className="w-full h-1 rounded bg-raised overflow-hidden" aria-hidden>
+                  <div className="h-full bg-fg" style={{ width: `${pct}%` }} />
+                </div>
+              </section>
             );
           })
         )}

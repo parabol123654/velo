@@ -123,7 +123,7 @@ describe('due dates on the board and in the list', () => {
 
   it('the list shows the due date too', async () => {
     await renderBoard();
-    await userEvent.click(screen.getByRole('button', { name: /All Issues/ }));
+    await userEvent.click(screen.getByRole('button', { name: /All issues/ }));
     await waitFor(() => expect(screen.getByLabelText('Due 2000-01-01, overdue')).toBeTruthy());
     expect(screen.getByLabelText('Due 2999-12-31')).toBeTruthy();
   });
@@ -215,14 +215,14 @@ describe('setting a due date', () => {
     await userEvent.keyboard('c');
     await userEvent.type(await screen.findByPlaceholderText(/title/i), 'Dated');
     fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2027-03-01' } });
-    await userEvent.click(screen.getByRole('button', { name: /Create Issue/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Create issue/ }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url === '/api/issues')).toBeTruthy());
     expect((calls.find((c) => c.method === 'POST' && c.url === '/api/issues')!.body as { due_date?: string }).due_date).toBe('2027-03-01');
 
     await userEvent.keyboard('c');
     await userEvent.type(await screen.findByPlaceholderText(/title/i), 'Plain');
     expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('');
-    await userEvent.click(screen.getByRole('button', { name: /Create Issue/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Create issue/ }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.url === '/api/issues')).toHaveLength(2));
     expect(calls.filter((c) => c.method === 'POST' && c.url === '/api/issues')[1].body).not.toHaveProperty('due_date');
   });

@@ -2,15 +2,25 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/parabol123654/velo)](https://m8ven.ai/mcp/parabol123654/velo?s=readme)
 
-A small, self-hosted issue tracker for individuals, small teams and their coding agents. One binary (~12 MB, web UI embedded), one SQLite file, no external services.
+A small, self-hosted issue tracker for individuals, small teams and their coding agents. One binary (~13 MB, web UI and font embedded), one SQLite file, no external services.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png">
+  <img alt="The Velo board: columns Backlog, Todo, In Progress, In Review, Done and Canceled, each issue card with its state glyph, priority, labels and assignee" src="docs/screenshots/board-light.png">
+</picture>
 
 - Projects with `DEV-1` style keys, sub-issues, labels, priorities, due dates, cycles (sprints) and `blocks` links.
-- Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open. Theme: System, Light or Dark (sidebar footer), remembered per browser.
+- Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open, `Esc` close the topmost dialog or panel. Theme: System, Light or Dark (sidebar footer), remembered per browser.
 - One-line filters, saved per user: `assignee:me is:open label:bug priority:>=high login`, or `is:overdue` for issues past their due date. Full-text search ignores accents (`dang nhap` finds `đăng nhập`).
 - Markdown with pasted screenshots and clickable `- [ ]` checklists.
 - A CLI, an MCP server and an agent runner, so coding agents work on the same board as people.
 - First visitor becomes admin, others join by invite link. API tokens can be read-only or limited to projects. No mail server.
 - Import from GitHub Issues, Jira or Linear; export a project to Markdown or JSON.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/drawer-dark.png">
+  <img alt="An issue open in the side panel: status, assignee, cycle, due date, labels, a Markdown checklist, activity and comments" src="docs/screenshots/drawer-light.png">
+</picture>
 
 [SPEC.md](./SPEC.md) describes every behavior in detail.
 
@@ -144,4 +154,4 @@ Start with [CONTRIBUTING.md](./CONTRIBUTING.md) (setup, rules, pull requests). T
 
 ## License
 
-MIT
+MIT. The embedded Be Vietnam Pro font is under the SIL Open Font License 1.1 ([web/public/fonts/OFL.txt](./web/public/fonts/OFL.txt)).

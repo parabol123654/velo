@@ -5,7 +5,7 @@
 // Ctrl+Enter, the global shortcuts around the modals, "Open Board →", and the
 // exact API requests each create sends.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import type { Cycle, Issue, Project } from './api';
@@ -123,7 +123,7 @@ const issueTextarea = () => issueForm().querySelector('textarea') as HTMLTextAre
 const backdropOf = (el: HTMLElement) => el.closest('form')!.parentElement as HTMLElement;
 
 async function openIssueModal() {
-  await userEvent.click(screen.getByRole('button', { name: /New Issue/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^New issue$/ }));
   return await screen.findByPlaceholderText('Issue title...');
 }
 
@@ -177,7 +177,7 @@ describe('Create Issue modal (QA #78)', () => {
     await userEvent.selectOptions(prio, '4');
     await userEvent.selectOptions(assignee, 'u2');
     await userEvent.selectOptions(cycle, 'c1');
-    await userEvent.click(screen.getByRole('button', { name: 'Create Issue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create issue' }));
 
     await waitFor(() => expect(posts('/api/issues')).toHaveLength(1));
     expect(posts('/api/issues')[0].body).toEqual({
@@ -226,10 +226,10 @@ describe('Create Issue modal (QA #78)', () => {
 
   it('uses the board cycle filter as the cycle when none is picked', async () => {
     await renderBoard();
-    await userEvent.selectOptions(screen.getByDisplayValue('All Cycles'), 'c2');
+    await userEvent.selectOptions(screen.getByDisplayValue('All cycles'), 'c2');
     await openIssueModal();
     await userEvent.type(titleInput()!, 'In B');
-    await userEvent.click(screen.getByRole('button', { name: 'Create Issue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create issue' }));
     await waitFor(() => expect(posts('/api/issues')).toHaveLength(1));
     expect(posts('/api/issues')[0].body).toMatchObject({ title: 'In B', cycle_id: 'c2' });
   });
@@ -258,7 +258,7 @@ describe('Create Project modal (QA #78)', () => {
     expect((screen.getByPlaceholderText('Core Engineering') as HTMLInputElement).value).toBe('Operations');
     expect((screen.getByPlaceholderText('Issues, bugs & sprints') as HTMLInputElement).value).toBe('Run things');
 
-    await userEvent.click(screen.getByText('Create Project', { selector: 'h3' }));
+    await userEvent.click(screen.getByText('New project', { selector: 'h3' }));
     expect(screen.queryByPlaceholderText('DEV')).not.toBeNull();
     await userEvent.click(backdropOf(screen.getByPlaceholderText('DEV')));
     expect(screen.queryByPlaceholderText('DEV')).toBeNull();
@@ -273,7 +273,7 @@ describe('Create Project modal (QA #78)', () => {
     await userEvent.type(screen.getByPlaceholderText('DEV'), 'ops');
     await userEvent.type(screen.getByPlaceholderText('Core Engineering'), 'Operations');
     await userEvent.type(screen.getByPlaceholderText('Issues, bugs & sprints'), 'Run things');
-    await userEvent.click(screen.getByRole('button', { name: 'Create Project' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }));
 
     await waitFor(() => expect(posts('/api/projects')).toHaveLength(1));
     expect(posts('/api/projects')[0].body).toEqual({ key: 'OPS', name: 'Operations', description: 'Run things' });
@@ -289,7 +289,7 @@ describe('Create Project modal (QA #78)', () => {
 });
 
 async function openCycles() {
-  await userEvent.click(screen.getByRole('button', { name: /Cycles \/ Sprints/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Cycles$/ }));
   return (await screen.findByPlaceholderText('Sprint 1 — Core MVP')) as HTMLInputElement;
 }
 const dateInputs = () => Array.from(document.querySelectorAll('input[type="date"]')) as HTMLInputElement[];
@@ -299,8 +299,14 @@ describe('Cycles view (QA #78)', () => {
     await renderBoard();
     await openCycles();
     expect(screen.getByText('Sprint A')).toBeTruthy();
-    expect(screen.getByText(/2026-01-01 → 2026-01-14 • 1\/4 completed \(25%\)/)).toBeTruthy();
-    expect(screen.getByText(/— → — • 0\/0 completed \(0%\)/)).toBeTruthy();
+    const a = within(screen.getByRole('region', { name: 'Sprint A' }));
+    expect(a.getByText('2026-01-01 → 2026-01-14')).toBeTruthy();
+    expect(a.getByText('1 of 4 done')).toBeTruthy();
+    expect(a.getByText('25%')).toBeTruthy();
+    const b = within(screen.getByRole('region', { name: 'Sprint B' }));
+    expect(b.getByText('— → —')).toBeTruthy();
+    expect(b.getByText('0 of 0 done')).toBeTruthy();
+    expect(b.getByText('0%')).toBeTruthy();
   });
 
   it('keeps the cycle drafts when switching views and back', async () => {
@@ -325,7 +331,7 @@ describe('Cycles view (QA #78)', () => {
     fireEvent.change(dateInputs()[0], { target: { value: '2026-02-01' } });
     fireEvent.change(dateInputs()[1], { target: { value: '2026-02-14' } });
     const bundleLoads = calls.filter((c) => c.url === '/api/projects/DEV').length;
-    await userEvent.click(screen.getByRole('button', { name: '+ Create Cycle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create cycle' }));
 
     await waitFor(() => expect(posts('/api/projects/DEV/cycles')).toHaveLength(1));
     expect(posts('/api/projects/DEV/cycles')[0].body).toEqual({
@@ -341,10 +347,10 @@ describe('Cycles view (QA #78)', () => {
     expect(dateInputs().map((d) => d.value)).toEqual(['', '']);
   });
 
-  it('"Open Board →" sets the cycle filter and switches to the board', async () => {
+  it('"Open board" sets the cycle filter and switches to the board', async () => {
     await renderBoard();
     await openCycles();
-    const buttons = screen.getAllByRole('button', { name: 'Open Board →' });
+    const buttons = screen.getAllByRole('button', { name: 'Open board' });
     await userEvent.click(buttons[1]); // Sprint B
     expect(await screen.findByText('Bravo')).toBeTruthy();
     expect(screen.queryByPlaceholderText('Sprint 1 — Core MVP')).toBeNull();
@@ -356,7 +362,7 @@ describe('Cycles view (QA #78)', () => {
 
   it('deleting the filtered cycle clears the filter; cancelling the confirm sends nothing', async () => {
     await renderBoard();
-    await userEvent.selectOptions(screen.getByDisplayValue('All Cycles'), 'c1');
+    await userEvent.selectOptions(screen.getByDisplayValue('All cycles'), 'c1');
     await openCycles();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     const del = () => screen.getAllByTitle('Delete cycle (its issues stay)')[0];
@@ -365,7 +371,7 @@ describe('Cycles view (QA #78)', () => {
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
     await userEvent.click(del());
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual(['/api/cycles/c1']));
-    expect((screen.getByDisplayValue('All Cycles') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByDisplayValue('All cycles') as HTMLSelectElement).value).toBe('');
   });
 });
 
