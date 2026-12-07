@@ -127,7 +127,7 @@ A typical loop: `next_issue` → `claim_issue` → work → `check_item` per acc
 VELO_URL=http://127.0.0.1:8080 VELO_TOKEN=velo_xxx ./velo agent --cmd 'claude -p {prompt}' --dir ~/code/myrepo
 ```
 
-It claims the issue, runs the command (without a shell; `{prompt}` and `{issue}` are filled in, or the prompt goes to stdin) and comments the exit code and the end of the output. The command gets `VELO_URL`, `VELO_TOKEN` and `VELO_ISSUE`, so an agent with the MCP server can tick checklist items and move the issue itself. One issue at a time; a failed run stays assigned and is not retried. Flags: `--label`, `--project`, `--timeout` (1h), `--once`, `--dry-run`.
+It claims the issue, runs the command (without a shell; `{prompt}` and `{issue}` are filled in, or the prompt goes to stdin) and comments the exit code and the end of the output. The command gets `VELO_URL`, `VELO_TOKEN` and `VELO_ISSUE`, so an agent with the MCP server can tick checklist items and move the issue itself. One issue at a time; a failed run stays assigned and is not retried. A command that cannot start, settings that cannot work, or a refused token stop the runner with an error, and an issue it had just claimed is given back. Flags: `--label`, `--project`, `--timeout` (1h), `--once`, `--dry-run`.
 
 ## GitHub webhook
 

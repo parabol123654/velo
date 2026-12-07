@@ -7,6 +7,7 @@ package agent
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -35,9 +36,12 @@ type Config struct {
 
 // Run handles issues one at a time until ctx ends (or after one issue with Once).
 func Run(ctx context.Context, api *client.Client, cfg Config, log io.Writer) error {
-	if len(cfg.Cmd) == 0 {
-		return fmt.Errorf("no command given")
+	if err := checkConfig(cfg); err != nil {
+		return err
 	}
+	// Whatever Run starts (the event watcher) ends when it returns, also on an error.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	wake := make(chan struct{}, 1)
 	if !cfg.Once && !cfg.DryRun {
 		go watchEvents(ctx, api, wake, log)
@@ -45,6 +49,14 @@ func Run(ctx context.Context, api *client.Client, cfg Config, log io.Writer) err
 	for {
 		iss, err := api.NextIssue(cfg.Project, cfg.Label)
 		if err != nil {
+			// A refused token or an unknown project will not fix itself.
+			var apiErr *client.APIError
+			if errors.As(err, &apiErr) && (apiErr.Status == 401 || apiErr.Status == 403 || apiErr.Status == 404) {
+				return fmt.Errorf("checking for work: %w (check VELO_TOKEN and --project)", err)
+			}
+			if cfg.Once || cfg.DryRun {
+				return fmt.Errorf("checking for work: %w", err)
+			}
 			fmt.Fprintf(log, "velo agent: checking for work failed: %v\n", err)
 		}
 		if iss != nil {
@@ -53,7 +65,11 @@ func Run(ctx context.Context, api *client.Client, cfg Config, log io.Writer) err
 				fmt.Fprintf(log, "velo agent: would claim %s (%s) and run %q (prompt on stdin: %v)\n", iss.Identifier, iss.Title, argv, stdin)
 				return nil
 			}
-			if handle(ctx, api, cfg, iss, log) {
+			claimed, err := handle(ctx, api, cfg, iss, log)
+			if err != nil {
+				return err
+			}
+			if claimed {
 				if cfg.Once || ctx.Err() != nil {
 					return nil
 				}
@@ -78,32 +94,82 @@ func Run(ctx context.Context, api *client.Client, cfg Config, log io.Writer) err
 }
 
 // handle claims one issue, runs the command on it and comments the outcome.
-// It reports whether the issue was claimed.
-func handle(ctx context.Context, api *client.Client, cfg Config, next *db.Issue, log io.Writer) bool {
+// It reports whether the issue was claimed. If the command cannot start, it
+// gives the issue back (unassigned, in its old state) and returns an error,
+// so a bad --cmd does not claim the rest of the queue.
+func handle(ctx context.Context, api *client.Client, cfg Config, next *db.Issue, log io.Writer) (bool, error) {
 	iss, err := api.ClaimIssue(next.Identifier)
 	if err != nil {
 		fmt.Fprintf(log, "velo agent: could not claim %s: %v\n", next.Identifier, err)
-		return false
+		return false, nil
 	}
 	prompt, err := mcp.WorkOnIssuePrompt(api, iss.Identifier)
 	if err != nil {
 		comment(api, iss.Identifier, fmt.Sprintf("**velo agent** could not build the prompt: %v", err), log)
-		return true
+		return true, nil
 	}
 	fmt.Fprintf(log, "velo agent: working on %s: %s\n", iss.Identifier, iss.Title)
 	res := runCommand(ctx, cfg, iss.Identifier, prompt, log)
+	if res.startFailed {
+		note := fmt.Sprintf("It was given back: unassigned and in %s again.", next.StateName)
+		if err := release(api, next); err != nil {
+			fmt.Fprintf(log, "velo agent: could not give %s back: %v\n", next.Identifier, err)
+			note = fmt.Sprintf("It could not be given back (%v); unassign it and move it back by hand.", err)
+		}
+		comment(api, iss.Identifier, fmt.Sprintf("**velo agent** could not start `%s`: %v. %s", cfg.Cmd[0], res.err, note), log)
+		return true, fmt.Errorf("could not start %s: %w", cfg.Cmd[0], res.err)
+	}
 	comment(api, iss.Identifier, report(cfg, res), log)
 	fmt.Fprintf(log, "velo agent: %s %s\n", iss.Identifier, res.summary())
-	return true
+	return true, nil
+}
+
+// release undoes a claim: no assignee, and the state the issue had before.
+// It overwrites whatever changed since the claim; that window is the time a
+// failed exec takes, and the API has no conditional update.
+func release(api *client.Client, before *db.Issue) error {
+	none, state := "", before.StateID
+	_, err := api.UpdateIssue(before.Identifier, db.UpdateIssueInput{AssigneeID: &none, StateID: &state})
+	return err
+}
+
+// checkConfig refuses settings that can never work, before anything is claimed.
+func checkConfig(cfg Config) error {
+	if len(cfg.Cmd) == 0 {
+		return fmt.Errorf("no command given")
+	}
+	if cfg.Timeout <= 0 {
+		return fmt.Errorf("--timeout must be more than 0, got %s", cfg.Timeout)
+	}
+	if !cfg.Once && !cfg.DryRun && cfg.Poll <= 0 {
+		return fmt.Errorf("--poll must be more than 0, got %s", cfg.Poll)
+	}
+	if cfg.Dir != "" {
+		fi, err := os.Stat(cfg.Dir)
+		if err != nil {
+			return fmt.Errorf("--dir: %w", err)
+		}
+		if !fi.IsDir() {
+			return fmt.Errorf("--dir %s is not a directory", cfg.Dir)
+		}
+	}
+	// A bare name is looked up on PATH now; a path is checked when it runs.
+	if !strings.ContainsAny(cfg.Cmd[0], "/"+string(os.PathSeparator)) {
+		if _, err := exec.LookPath(cfg.Cmd[0]); err != nil {
+			return fmt.Errorf("command %q: %w", cfg.Cmd[0], err)
+		}
+	}
+	return nil
 }
 
 type result struct {
-	exitCode int
-	err      error // start failure, timeout or interruption
-	timedOut bool
-	stopped  bool
-	elapsed  time.Duration
-	tail     string
+	exitCode    int
+	err         error // start failure, timeout, interruption, or a wait error
+	startFailed bool  // the command never ran (err says why)
+	timedOut    bool
+	stopped     bool
+	elapsed     time.Duration
+	tail        string
 }
 
 func (r result) summary() string {
@@ -149,7 +215,13 @@ func runCommand(ctx context.Context, cfg Config, ref, prompt string, log io.Writ
 	c.WaitDelay = 5 * time.Second // don't hang on children that keep the pipes open
 
 	start := time.Now()
-	err := c.Run()
+	// Start and Wait apart: only a failed Start means the command never ran.
+	// Wait can also fail after a run that worked, e.g. exec.ErrWaitDelay when
+	// a child left behind keeps the output open.
+	if err := c.Start(); err != nil {
+		return result{err: err, startFailed: ctx.Err() == nil && runCtx.Err() == nil, stopped: ctx.Err() != nil, elapsed: time.Since(start)}
+	}
+	err := c.Wait()
 	res := result{elapsed: time.Since(start), tail: tail.String()}
 	switch {
 	case ctx.Err() != nil:
