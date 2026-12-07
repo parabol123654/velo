@@ -142,6 +142,10 @@ func (s *Store) ExportProjectMarkdown(projectRef string) (string, error) {
 	return sb.String(), nil
 }
 
+// maxIssueNumber bounds the issue numbers an import may bring, so the
+// project's counter can never overflow and browsers read numbers exactly.
+const maxIssueNumber = 1_000_000_000
+
 func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, error) {
 	res, err := s.ImportProjectBundle(actorID, b)
 	if err != nil {
@@ -163,6 +167,9 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 	var actorName string
 	if err := s.db.QueryRow(`SELECT name FROM users WHERE id = ?`, actorID).Scan(&actorName); err != nil {
 		return nil, err
+	}
+	if b.Project.IssueSeq > maxIssueNumber {
+		return nil, fmt.Errorf("%w: the project's issue_seq %d is more than %d", ErrValidation, b.Project.IssueSeq, maxIssueNumber)
 	}
 	// Refuse what CreateIssue and AddComment would refuse, naming the issue.
 	idents := map[string]bool{}
@@ -194,6 +201,9 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 		}
 		if ei.Priority < 0 || ei.Priority > 4 {
 			return nil, fmt.Errorf("%w: issue %s has priority %d; it must be between 0 and 4", ErrValidation, ei.Identifier, ei.Priority)
+		}
+		if ei.Number > maxIssueNumber {
+			return nil, fmt.Errorf("%w: issue %s has number %d; it must be at most %d", ErrValidation, ei.Identifier, ei.Number, maxIssueNumber)
 		}
 		if err := checkDueDate(ei.DueDate); err != nil {
 			return nil, fmt.Errorf("issue %s: %w", ei.Identifier, err)
@@ -323,7 +333,26 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 	if loop := blocksLoop(blocks); loop != nil {
 		return nil, fmt.Errorf("%w: links form a blocking loop: %s", ErrValidation, strings.Join(loop, " → "))
 	}
-	proj, err := s.CreateProject(b.Project.Key, b.Project.Name, b.Project.Description)
+	// Issues keep their numbers (KEY-N) when every issue has a distinct
+	// positive one, as every export has, so "DEV-n" written in text still
+	// points at the same issue; gaps from deleted issues stay gaps. They are
+	// created in bundle (board) order, so the board keeps its order.
+	keepNumbers, maxNumber := true, 0
+	seen := map[int]bool{}
+	for _, ei := range b.Issues {
+		if ei.Number <= 0 || seen[ei.Number] {
+			keepNumbers = false
+			break
+		}
+		seen[ei.Number] = true
+		maxNumber = max(maxNumber, ei.Number)
+	}
+
+	startSeq := 0
+	if keepNumbers {
+		startSeq = max(maxNumber, b.Project.IssueSeq)
+	}
+	proj, err := s.createProject(b.Project.Key, b.Project.Name, b.Project.Description, startSeq)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +477,7 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 				return nil, err
 			}
 		}
-		iss, err := s.CreateIssue(actorID, CreateIssueInput{
+		in := CreateIssueInput{
 			ProjectRef:  proj.ID,
 			Title:       ei.Title,
 			Description: ei.Description,
@@ -458,7 +487,11 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 			CycleID:     cycleByName[foldKey(ei.CycleName)],
 			DueDate:     ei.DueDate,
 			LabelIDs:    labelIDs,
-		})
+		}
+		if keepNumbers {
+			in.number = ei.Number
+		}
+		iss, err := s.CreateIssue(actorID, in)
 		if err != nil {
 			return nil, err
 		}
