@@ -24,7 +24,8 @@ test-web:
 # Every check a pull request needs, except race (it needs cgo and a C compiler).
 check: build
 	go vet ./...
-	@unformatted="$$(gofmt -l $$(git ls-files '*.go'))"; \
+	@# New files count too, before they are committed (tracked files deleted from the tree do not).
+	@unformatted="$$(gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go' | while read -r f; do [ -f "$$f" ] && echo "$$f"; done))"; \
 	if [ -n "$$unformatted" ]; then echo "Run gofmt -w on:"; echo "$$unformatted"; exit 1; fi
 	CGO_ENABLED=0 go test ./...
 	cd web && npm test
