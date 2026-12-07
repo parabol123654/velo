@@ -13,6 +13,7 @@ A small, self-hosted issue tracker for individuals, small teams and their coding
 - Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open, `Esc` close the topmost dialog or panel. Theme: System, Light or Dark (sidebar footer), remembered per browser.
 - One-line filters, saved per user: `assignee:me is:open label:bug priority:>=high login`, or `is:overdue` for issues past their due date. Full-text search ignores accents (`dang nhap` finds `đăng nhập`).
 - Markdown with pasted screenshots and clickable `- [ ]` checklists.
+- An Inbox: you watch issues you create, are assigned to or comment on (or press Watch), and hear live when someone else comments, changes the state or reassigns them. In-app only, no email.
 - A CLI, an MCP server and an agent runner, so coding agents work on the same board as people.
 - First visitor becomes admin, others join by invite link. API tokens can be read-only or limited to projects. No mail server.
 - Import from GitHub Issues, Jira or Linear; export a project to Markdown or JSON.
@@ -64,6 +65,7 @@ Create an API token in Settings, then:
 ./velo issue update DEV-1 --state "In Progress" --assignee me --due 2026-12-31
 ./velo issue comment DEV-1 "Reproduced locally."
 ./velo search 'assignee:me is:open priority:>=high login'
+./velo inbox            # your unread notifications; --all for read ones too
 ```
 
 Run `./velo` with no arguments for every command. `VELO_URL` and `VELO_TOKEN` override the saved config.

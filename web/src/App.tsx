@@ -18,6 +18,7 @@ import {
   Bookmark,
   Pencil,
   X,
+  Bell,
 } from 'lucide-react';
 import {
   api,
@@ -26,6 +27,7 @@ import {
   getPriorityMeta,
   Issue,
   Label,
+  Notification,
   Project,
   queryFilterParams,
   SavedFilter,
@@ -36,6 +38,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CommandPalette } from './components/CommandPalette';
 import { IssueDrawer } from './components/IssueDrawer';
 import { CyclesView } from './components/CyclesView';
+import { InboxView } from './components/InboxView';
 import { NewIssueModal } from './components/NewIssueModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -79,6 +82,11 @@ export function App() {
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
 
   // Modals
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const notificationsRef = useRef(notifications); // for the SSE handler
+  notificationsRef.current = notifications;
   const [cmdOpen, setCmdOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -184,6 +192,34 @@ export function App() {
   const loadWorkspaceRef = useRef(loadWorkspace);
   loadWorkspaceRef.current = loadWorkspace;
 
+  // The inbox loads with the user and again after a lost stream reconnects.
+  // IDs of live notifications that arrived while a load is in flight; the answer may predate them.
+  // Only the latest load applies its answer.
+  const liveDuringLoad = useRef<Set<string> | null>(null);
+  const inboxSeq = useRef(0);
+  const loadInbox = useCallback(() => {
+    const seq = ++inboxSeq.current;
+    liveDuringLoad.current ??= new Set();
+    api.listNotifications().then(
+      (l) => {
+        if (seq !== inboxSeq.current) return;
+        const live = liveDuringLoad.current ?? new Set<string>();
+        liveDuringLoad.current = null;
+        // The live extras as they are now: an issue.deleted or a mark-read since they arrived is applied.
+        const extra = notificationsRef.current.filter((n) => live.has(n.id) && !l.notifications.some((x) => x.id === n.id));
+        notificationsRef.current = [...extra, ...l.notifications];
+        setNotifications(notificationsRef.current);
+        setUnreadCount(l.unread_count + extra.filter((n) => !n.read_at).length);
+      },
+      () => {
+        if (seq === inboxSeq.current) liveDuringLoad.current = null; // the board works without it
+      }
+    );
+  }, []);
+  useEffect(() => {
+    if (user) loadInbox();
+  }, [user, loadInbox]);
+
   // Small refetch for counters (sidebar open counts, cycle progress); never the issue list.
   const refreshMeta = useCallback(async () => {
     const key = activeKeyRef.current;
@@ -214,7 +250,10 @@ export function App() {
     es.addEventListener('connected', () => {
       setSseConnected(true);
       // Events may have been missed while disconnected: resync once.
-      if (lostConnection) void loadWorkspaceRef.current();
+      if (lostConnection) {
+        void loadWorkspaceRef.current();
+        loadInbox();
+      }
       lostConnection = false;
     });
     es.onmessage = (msg) => {
@@ -223,6 +262,27 @@ export function App() {
         ev = JSON.parse(msg.data);
       } catch {
         return;
+      }
+      if (ev.type === 'notification.created') {
+        const n = ev.payload as Notification;
+        // Already listed (a reload after a reconnect got it first): count it once.
+        if (notificationsRef.current.some((x) => x.id === n.id)) return;
+        notificationsRef.current = [n, ...notificationsRef.current];
+        liveDuringLoad.current?.add(n.id);
+        setNotifications((prev) => (prev.some((x) => x.id === n.id) ? prev : [n, ...prev]));
+        if (!n.read_at) setUnreadCount((c) => c + 1);
+        return;
+      }
+      if (ev.type === 'issue.deleted') {
+        // The server deleted its notifications with it.
+        const { id } = ev.payload as { id: string };
+        const gone = notificationsRef.current.filter((x) => x.issue_id === id);
+        if (gone.length > 0) {
+          notificationsRef.current = notificationsRef.current.filter((x) => x.issue_id !== id);
+          setNotifications((prev) => prev.filter((x) => x.issue_id !== id));
+          const unreadGone = gone.filter((x) => !x.read_at).length;
+          if (unreadGone > 0) setUnreadCount((c) => Math.max(0, c - unreadGone));
+        }
       }
       setLastEvent(ev);
       const res = applyEvent(issuesRef.current, ev, projectIdRef.current);
@@ -251,7 +311,7 @@ export function App() {
       es.close();
       setSseConnected(false);
     };
-  }, [user, refreshMeta]);
+  }, [user, refreshMeta, loadInbox]);
 
   // The query filter asks the server which issues match: at once when the
   // project or query changes, and again (debounced) when the issues change,
@@ -418,6 +478,32 @@ export function App() {
 
   const currentProject = projects.find((p) => p.key === activeKey) ?? null;
 
+  const markRead = (ids: string[] | 'all') => {
+    const now = new Date().toISOString();
+    const marked = new Set(notifications.filter((n) => !n.read_at && (ids === 'all' || ids.includes(n.id))).map((n) => n.id));
+    setNotifications((prev) => prev.map((n) => (marked.has(n.id) && !n.read_at ? { ...n, read_at: now } : n)));
+    api.markNotificationsRead(ids === 'all' ? { all: true } : { ids }).then(
+      (r) => setUnreadCount(r.unread_count),
+      (e: Error) => {
+        // Undo, so the list agrees with the badge again.
+        setNotifications((prev) => prev.map((n) => (marked.has(n.id) && n.read_at === now ? { ...n, read_at: undefined } : n)));
+        window.alert(e.message);
+      }
+    );
+  };
+
+  const openNotification = async (n: Notification) => {
+    if (!n.read_at) markRead([n.id]);
+    // The drawer shows the active project's states and labels: switch first.
+    if (n.project_key !== activeKey) await loadWorkspace(n.project_key);
+    setSelectedIssueRef(n.identifier);
+  };
+
+  const changeView = (v: ViewMode) => {
+    setInboxOpen(false);
+    setView(v);
+  };
+
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     const p = await api.createProject(projKey, projName, projDesc);
@@ -524,6 +610,22 @@ export function App() {
 
         {/* Projects */}
         <div className="p-3 flex-1 overflow-y-auto space-y-6">
+          <button
+            onClick={() => setInboxOpen(true)}
+            aria-current={inboxOpen ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-2 py-1.5 rounded t-table cursor-pointer ${
+              inboxOpen ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Bell className="w-3.5 h-3.5 text-muted" aria-hidden /> Inbox
+            </span>
+            {unreadCount > 0 && (
+              <span className="min-w-5 px-1.5 rounded bg-invert text-on-invert t-meta text-center" aria-label={`${unreadCount} unread`}>
+                {unreadCount}
+              </span>
+            )}
+          </button>
           <div>
             <div className="flex items-center justify-between px-2 mb-1">
               <span className="t-meta">Projects</span>
@@ -542,6 +644,7 @@ export function App() {
                   key={p.id}
                   onClick={() => {
                     setFilterCycle('');
+                    setInboxOpen(false);
                     void loadWorkspace(p.key);
                   }}
                   aria-current={p.key === activeKey ? 'true' : undefined}
@@ -573,10 +676,10 @@ export function App() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setView(item.id)}
-                      aria-current={view === item.id ? 'page' : undefined}
+                      onClick={() => changeView(item.id)}
+                      aria-current={!inboxOpen && view === item.id ? 'page' : undefined}
                       className={`w-full flex items-center gap-2 px-2 py-1.5 rounded t-table cursor-pointer ${
-                        view === item.id ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
+                        !inboxOpen && view === item.id ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5 text-muted" />
@@ -683,7 +786,14 @@ export function App() {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0">
-        {!currentProject ? (
+        {inboxOpen ? (
+          <InboxView
+            notifications={notifications}
+            unreadCount={unreadCount}
+            onOpen={openNotification}
+            onMarkAllRead={() => markRead('all')}
+          />
+        ) : !currentProject ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
             <h2 className="t-section mb-2">Create your first project</h2>
             <p className="t-body text-muted max-w-sm mb-6">
@@ -1040,7 +1150,7 @@ export function App() {
           setNewIssueDefaultState('');
           setNewIssueOpen(true);
         }}
-        onChangeView={setView}
+        onChangeView={changeView}
         onToggleTheme={() => setTheme((t) => (t === 'system' ? 'light' : t === 'light' ? 'dark' : 'system'))}
         onOpenSettings={() => setSettingsOpen(true)}
       />

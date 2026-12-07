@@ -80,8 +80,13 @@ func (s *Store) ClaimIssue(actorID, ref string) (*Issue, error) {
 	if err := s.applyIssuePatch(tx, actorID, iss, patch); err != nil {
 		return nil, err
 	}
+	notes, err := s.notifyPatch(tx, actorID, iss)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.announce(notes)
 	return s.GetIssue(iss.ID)
 }
