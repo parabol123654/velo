@@ -198,6 +198,20 @@ export interface Invite {
   created_at: string;
 }
 
+// An outgoing webhook (#8). secret is only in the reply that creates it.
+export interface Webhook {
+  id: string;
+  url: string;
+  project_id: string; // empty: every project
+  project_key: string;
+  enabled: boolean;
+  last_status: number; // 0: no answer (or never sent)
+  last_error: string;
+  last_delivery_at: string | null;
+  created_at: string;
+  secret?: string;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
   if (init?.body && !(init.body instanceof FormData)) {
@@ -274,6 +288,14 @@ export const api = {
     }),
 
   deleteInvite: (id: string) => req<{ ok: boolean }>(`/api/invites/${id}`, { method: 'DELETE' }),
+
+  listWebhooks: () => req<Webhook[]>('/api/webhooks'),
+  createWebhook: (url: string, project: string) =>
+    req<Webhook>('/api/webhooks', { method: 'POST', body: JSON.stringify({ url, project }) }),
+  updateWebhook: (id: string, patch: { url?: string; project?: string; enabled?: boolean }) =>
+    req<Webhook>(`/api/webhooks/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteWebhook: (id: string) => req<{ ok: boolean }>(`/api/webhooks/${id}`, { method: 'DELETE' }),
+  testWebhook: (id: string) => req<{ status: number; error: string }>(`/api/webhooks/${id}/test`, { method: 'POST' }),
 
   listProjects: () => req<Project[]>('/api/projects'),
   createProject: (key: string, name: string, description: string) =>

@@ -63,6 +63,8 @@ type SSEHub struct {
 	mu      sync.Mutex
 	clients map[chan Event]sseClient
 	closed  bool // set by Close: new streams end at once
+	// onBroadcast, if set, also gets every event (outgoing webhooks).
+	onBroadcast func(eventType, projectID string, payload any)
 	// stillValid, if set, checks the request's credential again once its
 	// stream is registered, and at each keepalive (see ServeHTTP).
 	stillValid func(*http.Request) bool
@@ -151,11 +153,14 @@ func (h *SSEHub) disconnect(match func(sseClient) bool) {
 
 // Broadcast sends an event to every stream allowed to see projectID.
 func (h *SSEHub) Broadcast(eventType, projectID string, payload any) {
+	if h.onBroadcast != nil {
+		h.onBroadcast(eventType, projectID, payload)
+	}
 	h.send(Event{Type: eventType, Payload: payload, projectID: projectID})
 }
 
 // BroadcastToUser sends an event only to userID's streams allowed to see
-// projectID. An empty userID reaches nobody.
+// projectID. An empty userID reaches nobody. It triggers no webhook.
 func (h *SSEHub) BroadcastToUser(eventType, userID, projectID string, payload any) {
 	if userID == "" {
 		return

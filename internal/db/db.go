@@ -381,6 +381,20 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_issue ON notifications(issue_id);
+
+-- Outgoing webhooks (#8): issue and comment events POSTed to url, signed with
+-- secret. No project: every project. last_* describe the latest attempt.
+CREATE TABLE IF NOT EXISTS webhooks (
+	id               TEXT PRIMARY KEY,
+	url              TEXT NOT NULL,
+	secret           TEXT NOT NULL,
+	project_id       TEXT REFERENCES projects(id) ON DELETE CASCADE,
+	enabled          INTEGER NOT NULL DEFAULT 1,
+	last_status      INTEGER NOT NULL DEFAULT 0,
+	last_error       TEXT NOT NULL DEFAULT '',
+	last_delivery_at DATETIME,
+	created_at       DATETIME NOT NULL
+);
 `
 
 func (s *Store) migrate() error {

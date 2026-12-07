@@ -201,6 +201,36 @@ type SavedFilter struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Webhook is an outgoing webhook (#8). Secret is only set by CreateWebhook.
+type Webhook struct {
+	ID             string     `json:"id"`
+	URL            string     `json:"url"`
+	ProjectID      string     `json:"project_id"`
+	ProjectKey     string     `json:"project_key"`
+	Enabled        bool       `json:"enabled"`
+	LastStatus     int        `json:"last_status"`
+	LastError      string     `json:"last_error"`
+	LastDeliveryAt *time.Time `json:"last_delivery_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+	Secret         string     `json:"secret,omitempty"`
+}
+
+// WebhookInput changes only the fields that are set. Project is a project
+// key or ID; "" means every project.
+type WebhookInput struct {
+	URL     *string `json:"url,omitempty"`
+	Project *string `json:"project,omitempty"`
+	Enabled *bool   `json:"enabled,omitempty"`
+}
+
+// WebhookTarget is what a delivery needs.
+type WebhookTarget struct {
+	ID        string
+	URL       string
+	Secret    string
+	ProjectID string
+}
+
 // SavedFilterInput changes only the fields that are set.
 type SavedFilterInput struct {
 	Name     *string  `json:"name,omitempty"`

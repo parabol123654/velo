@@ -34,6 +34,7 @@ type Server struct {
 	store       *db.Store
 	uploadsDir  string
 	hub         *SSEHub
+	webhooks    *webhooks
 	staticFS    fs.FS
 	mux         *http.ServeMux
 	logins      *loginLimiter
@@ -57,6 +58,7 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 		store:       store,
 		uploadsDir:  uploadsDir,
 		hub:         NewSSEHub(),
+		webhooks:    newWebhooks(store),
 		staticFS:    staticFS,
 		mux:         http.NewServeMux(),
 		logins:      newLoginLimiter(),
@@ -68,6 +70,7 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 	if _, err := store.DeleteExpiredSessions(); err != nil {
 		log.Printf("delete expired sessions: %v", err)
 	}
+	s.hub.onBroadcast = s.webhooks.event
 	if _, err := store.DeleteOldNotifications(); err != nil {
 		log.Printf("delete old notifications: %v", err)
 	}
@@ -87,6 +90,13 @@ func New(store *db.Store, dataDir string, staticFS fs.FS) (*Server, error) {
 
 func (s *Server) Hub() *SSEHub {
 	return s.hub
+}
+
+// Close ends the event streams and the outgoing webhook deliveries, which
+// would otherwise keep a shutdown waiting. velo serve calls it on shutdown.
+func (s *Server) Close() {
+	s.hub.Close()
+	s.webhooks.Close()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +304,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/invites", s.requireAdmin(s.handleListInvites))
 	s.mux.HandleFunc("POST /api/invites", s.requireAdmin(s.handleCreateInvite))
 	s.mux.HandleFunc("DELETE /api/invites/{id}", s.requireAdmin(s.handleDeleteInvite))
+
+	// Outgoing webhooks (#8): admins only, like users and invites.
+	s.mux.HandleFunc("GET /api/webhooks", s.requireAdmin(s.handleListWebhooks))
+	s.mux.HandleFunc("POST /api/webhooks", s.requireAdmin(s.handleCreateWebhook))
+	s.mux.HandleFunc("GET /api/webhooks/{id}", s.requireAdmin(s.handleGetWebhook))
+	s.mux.HandleFunc("PATCH /api/webhooks/{id}", s.requireAdmin(s.handleUpdateWebhook))
+	s.mux.HandleFunc("DELETE /api/webhooks/{id}", s.requireAdmin(s.handleDeleteWebhook))
+	s.mux.HandleFunc("POST /api/webhooks/{id}/test", s.requireAdmin(s.handleTestWebhook))
 
 	// Projects, States, Labels, Cycles & Export/Import
 	s.mux.HandleFunc("GET /api/projects", s.requireAuth(filtered, s.handleListProjects))
