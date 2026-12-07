@@ -171,18 +171,27 @@ describe('live events', () => {
   });
 });
 
+// The overdue note the drawer's due date field is described by, or null.
+function overdueNote(): string | null {
+  const id = screen.getByLabelText('Due date').getAttribute('aria-describedby');
+  const el = id ? document.getElementById(id) : null;
+  if (!el) return null;
+  expect(el.querySelector('[data-glyph]')).not.toBeNull();
+  return el.textContent;
+}
+
 describe('drawer field', () => {
-  it('the drawer field is red only when overdue', async () => {
+  it('the drawer field is marked overdue (glyph and word) only when overdue', async () => {
     await renderBoard();
     await userEvent.click(screen.getByText('Yesterday'));
     await waitFor(() => expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('2026-06-14'));
-    expect(screen.getByLabelText('Due date').className).toContain('text-rose-500');
+    expect(overdueNote()).toBe('Overdue');
     await userEvent.click(within(card('Past done')).getByText('Past done'));
     await waitFor(() => expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('2026-06-01'));
-    expect(screen.getByLabelText('Due date').className).not.toContain('text-rose-500');
+    expect(overdueNote()).toBeNull();
     await userEvent.click(within(card('Today')).getByText('Today'));
     await waitFor(() => expect((screen.getByLabelText('Due date') as HTMLInputElement).value).toBe('2026-06-15'));
-    expect(screen.getByLabelText('Due date').className).not.toContain('text-rose-500');
+    expect(overdueNote()).toBeNull();
   });
 
   it('Enter then blur sends one PATCH, even while the first is in flight', async () => {

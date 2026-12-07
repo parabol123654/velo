@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Trash2, Plus, GitBranch, MessageSquare, Activity as ActivityIcon, Edit2, Check, Bell, BellOff } from 'lucide-react';
+import { X, Trash2, Plus, Edit2, Bell, BellOff } from 'lucide-react';
 import {
   api,
   assignableUsers,
@@ -17,6 +17,8 @@ import {
 import { LiveEvent, touchesIssue } from '../live';
 import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
 import { isOverdue } from '../due';
+import { Glyph, stateGlyph } from './Glyph';
+import { useEscape } from './useEscape';
 
 export function IssueDrawer({
   issueRef,
@@ -39,6 +41,7 @@ export function IssueDrawer({
   currentUser: User;
   lastEvent: LiveEvent | null;
 }) {
+  useEscape(onClose, { ignoreFields: true, enabled: !!issueRef });
   const [issue, setIssue] = useState<Issue | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -231,24 +234,26 @@ export function IssueDrawer({
     onClose();
   };
 
+  const field = 'input w-full px-2 py-1 t-table';
+  const sectionTitle = 'text-[14px] leading-[22px] font-medium text-strong';
+  const overdue = isOverdue(issue);
+
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/40 backdrop-blur-[1px]" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex justify-end bg-bg/70" onClick={onClose}>
       <div
-        className="w-full max-w-3xl h-full bg-white dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-3xl m-2 rounded-lg bg-surface flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-3.5 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="font-mono font-semibold px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-              {issue.identifier}
-            </span>
+        <div className="flex items-center justify-between gap-4 px-6 py-3 border-b border-line">
+          <div className="flex items-center gap-3 t-meta">
+            <span>{issue.identifier}</span>
             {issue.parent_identifier && (
               <button
                 onClick={() => onSelectIssueRef(issue.parent_identifier!)}
-                className="text-indigo-500 hover:underline flex items-center gap-1 cursor-pointer"
+                className="btn px-1 underline underline-offset-2 cursor-pointer"
               >
-                <GitBranch className="w-3 h-3" /> Parent: {issue.parent_identifier}
+                Parent: {issue.parent_identifier}
               </button>
             )}
           </div>
@@ -262,35 +267,29 @@ export function IssueDrawer({
               }
               aria-label={watching ? 'Unwatch' : 'Watch'}
               title={watching ? 'Stop notifications about this issue' : 'Get notified of comments, state and assignee changes'}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              className="btn flex items-center gap-1 px-2 py-1 t-table text-muted cursor-pointer"
             >
-              {watching ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+              {watching ? <BellOff className="w-3.5 h-3.5" aria-hidden /> : <Bell className="w-3.5 h-3.5" aria-hidden />}
               {watching ? 'Unwatch' : 'Watch'}
             </button>
-            <button
-              onClick={handleDelete}
-              title="Delete issue"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
+            <button onClick={handleDelete} className="btn px-2 py-1 t-table cursor-pointer">
+              Delete issue
             </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-            >
+            <button onClick={onClose} aria-label="Close" title="Close" className="btn p-1 text-muted cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
           {/* Title */}
           <div>
             {editingTitle ? (
               <div className="flex items-center gap-2">
                 <input
                   autoFocus
+                  aria-label="Title"
                   value={titleDraft}
                   onChange={(e) => setTitleDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -301,34 +300,36 @@ export function IssueDrawer({
                       setEditingTitle(false);
                     }
                   }}
-                  className="flex-1 text-lg font-semibold px-2.5 py-1 rounded-lg border border-indigo-500 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                  className="input flex-1 px-2 py-1 t-section"
                 />
                 <button
                   onClick={() => void patchField({ title: titleDraft }).then(() => setEditingTitle(false))}
-                  className="p-1.5 rounded-lg bg-indigo-600 text-white cursor-pointer"
+                  className="btn-primary px-3 py-2 t-table cursor-pointer"
                 >
-                  <Check className="w-4 h-4" />
+                  Save title
                 </button>
               </div>
             ) : (
               <h2
                 onClick={() => setEditingTitle(true)}
-                className="text-xl font-semibold text-zinc-900 dark:text-zinc-100 cursor-pointer hover:opacity-80 flex items-center gap-2 group"
+                className="t-section cursor-pointer rounded hover:bg-raised flex items-center gap-2 group"
               >
                 <span>{issue.title}</span>
-                <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover:opacity-50" />
+                <Edit2 aria-hidden="true" className="w-3.5 h-3.5 text-muted opacity-0 group-hover:opacity-100" />
               </h2>
             )}
           </div>
 
-          {/* Metadata Controls */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 text-xs">
-            <div>
-              <span className="block text-zinc-400 mb-1">Status</span>
+          {/* Fields */}
+          <div className="grid grid-cols-[96px_1fr] sm:grid-cols-[96px_1fr_96px_1fr] gap-x-4 gap-y-2 items-center text-[13px]">
+            <span className="t-meta">Status</span>
+            <div className="flex items-center gap-2">
+              <Glyph kind={stateGlyph(issue.state_category, issue.state_name)} />
               <select
+                aria-label="Status"
                 value={issue.state_id}
                 onChange={(e) => void patchField({ state_id: e.target.value })}
-                className="w-full px-2 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200"
+                className={field}
               >
                 {states.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -338,57 +339,54 @@ export function IssueDrawer({
               </select>
             </div>
 
-            <div>
-              <span className="block text-zinc-400 mb-1">Priority</span>
-              <select
-                value={issue.priority}
-                onChange={(e) => void patchField({ priority: Number(e.target.value) })}
-                className="w-full px-2 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200"
-              >
-                {PRIORITIES.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <span className="t-meta">Priority</span>
+            <select
+              aria-label="Priority"
+              value={issue.priority}
+              onChange={(e) => void patchField({ priority: Number(e.target.value) })}
+              className={field}
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
 
-            <div>
-              <span className="block text-zinc-400 mb-1">Assignee</span>
-              <select
-                value={issue.assignee_id ?? ''}
-                onChange={(e) => void patchField({ assignee_id: e.target.value })}
-                className="w-full px-2 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200"
-              >
-                <option value="">Unassigned</option>
-                {assignableUsers(users, issue.assignee_id).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <span className="t-meta">Assignee</span>
+            <select
+              aria-label="Assignee"
+              value={issue.assignee_id ?? ''}
+              onChange={(e) => void patchField({ assignee_id: e.target.value })}
+              className={field}
+            >
+              <option value="">Unassigned</option>
+              {assignableUsers(users, issue.assignee_id).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
 
-            <div>
-              <span className="block text-zinc-400 mb-1">Cycle / Sprint</span>
-              <select
-                value={issue.cycle_id ?? ''}
-                onChange={(e) => void patchField({ cycle_id: e.target.value })}
-                className="w-full px-2 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200"
-              >
-                <option value="">No cycle</option>
-                {cycles.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <span className="t-meta">Cycle</span>
+            <select
+              aria-label="Cycle"
+              value={issue.cycle_id ?? ''}
+              onChange={(e) => void patchField({ cycle_id: e.target.value })}
+              className={field}
+            >
+              <option value="">No cycle</option>
+              {cycles.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
 
-            <div>
-              <label htmlFor="issue-due-date" className="block text-zinc-400 mb-1">
-                Due date
-              </label>
+            <label htmlFor="issue-due-date" className="t-meta">
+              Due date
+            </label>
+            <div className="flex items-center gap-2">
               <input
                 id="issue-due-date"
                 type="date"
@@ -401,29 +399,33 @@ export function IssueDrawer({
                     void saveDue();
                   }
                 }}
-                className={`w-full px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 ${
-                  isOverdue(issue) ? 'text-rose-500' : 'text-zinc-800 dark:text-zinc-200'
-                }`}
+                aria-describedby={overdue ? 'issue-due-overdue' : undefined}
+                className={field}
               />
+              {overdue && (
+                <span id="issue-due-overdue" className="flex items-center gap-1 shrink-0 text-fg">
+                  <Glyph kind="waiting" />
+                  Overdue
+                </span>
+              )}
             </div>
           </div>
 
           {/* Labels */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-zinc-400 mr-1">Labels:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="t-meta mr-2">Labels</span>
             {labels.map((lb) => {
               const active = issue.labels.some((x) => x.id === lb.id);
               return (
                 <button
                   key={lb.id}
+                  aria-pressed={active}
                   onClick={() => void toggleLabel(lb.id)}
-                  className={`px-2 py-0.5 rounded-full text-xs border transition cursor-pointer ${
-                    active
-                      ? 'border-transparent text-white font-medium'
-                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-400'
+                  className={`flex items-center gap-1 px-2 rounded t-table cursor-pointer ${
+                    active ? 'bg-raised text-fg' : 'text-muted hover:bg-raised'
                   }`}
-                  style={active ? { backgroundColor: lb.color } : undefined}
                 >
+                  {active && <Glyph kind="done" />}
                   {lb.name}
                 </button>
               );
@@ -433,12 +435,9 @@ export function IssueDrawer({
           {/* Description */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Description</span>
+              <span className={sectionTitle}>Description</span>
               {!editingDesc && (
-                <button
-                  onClick={() => setEditingDesc(true)}
-                  className="text-xs text-indigo-500 hover:underline cursor-pointer"
-                >
+                <button onClick={() => setEditingDesc(true)} className="btn px-2 py-1 t-table cursor-pointer">
                   Edit Markdown
                 </button>
               )}
@@ -460,60 +459,57 @@ export function IssueDrawer({
                       setDescDraft(issue.description);
                       setEditingDesc(false);
                     }}
-                    className="px-3 py-1.5 rounded-lg text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                    className="btn px-3 py-1 t-table cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={() => void patchField({ description: descDraft }).then(() => setEditingDesc(false))}
-                    className="px-3 py-1.5 rounded-lg text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-medium cursor-pointer"
+                    className="btn-primary px-3 py-1 t-table cursor-pointer"
                   >
-                    Save Description
+                    Save description
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/40 dark:bg-zinc-900/30">
+              <div>
                 <MarkdownView
                   content={issue.description}
                   onToggleChecklist={(_, target) => void checkItem(target)}
                 />
-                {checklistError && <p className="mt-1 text-xs text-rose-500">{checklistError}</p>}
+                {checklistError && <ErrorLine text={checklistError} />}
               </div>
             )}
           </div>
 
           {/* Sub-issues */}
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            <div className="mb-2">
+              <span className={sectionTitle}>
                 Sub-issues ({issue.sub_issue_done_count}/{issue.sub_issue_count})
               </span>
             </div>
             {issue.sub_issues && issue.sub_issues.length > 0 && (
-              <div className="mb-2 divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
-                {issue.sub_issues.map((sub) => (
-                  <button
-                    key={sub.id}
-                    onClick={() => onSelectIssueRef(sub.identifier)}
-                    className="w-full flex items-center justify-between px-3 py-2 text-left text-xs hover:bg-zinc-50 dark:hover:bg-zinc-900 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: sub.state_color }} />
-                      <span className="font-mono text-zinc-400">{sub.identifier}</span>
-                      <span
-                        className={
-                          sub.state_category === 'completed'
-                            ? 'line-through text-zinc-400 truncate'
-                            : 'text-zinc-800 dark:text-zinc-200 truncate'
-                        }
-                      >
-                        {sub.title}
-                      </span>
-                    </div>
-                    <span className="text-zinc-400 shrink-0">{sub.state_name}</span>
-                  </button>
-                ))}
+              <div className="mb-2 divide-y divide-line">
+                {issue.sub_issues.map((sub) => {
+                  const done = sub.state_category === 'completed' || sub.state_category === 'canceled';
+                  return (
+                    <button
+                      key={sub.id}
+                      onClick={() => onSelectIssueRef(sub.identifier)}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-2 text-left t-table hover:bg-raised cursor-pointer ${
+                        done ? 'text-dim' : 'text-fg'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Glyph kind={stateGlyph(sub.state_category, sub.state_name)} />
+                        <span className="t-meta shrink-0">{sub.identifier}</span>
+                        <span className={done ? 'line-through truncate' : 'truncate'}>{sub.title}</span>
+                      </div>
+                      <span className="t-meta shrink-0">{sub.state_name}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
             <form onSubmit={handleAddSubIssue} className="flex items-center gap-2">
@@ -522,12 +518,9 @@ export function IssueDrawer({
                 value={subTitle}
                 onChange={(e) => setSubTitle(e.target.value)}
                 placeholder="Add a sub-issue..."
-                className="flex-1 px-3 py-1.5 rounded-lg text-xs border border-zinc-200 dark:border-zinc-800 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                className="input flex-1 px-3 py-1 t-table"
               />
-              <button
-                type="submit"
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 cursor-pointer"
-              >
+              <button type="submit" className="btn flex items-center gap-1 px-2 py-1 t-table cursor-pointer">
                 <Plus className="w-3.5 h-3.5" /> Add
               </button>
             </form>
@@ -535,28 +528,36 @@ export function IssueDrawer({
 
           {/* Links */}
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                Links{issue.blocked_by_count > 0 && <span className="ml-2 normal-case text-rose-500">blocked</span>}
-              </span>
+            <div className="flex items-center gap-3 mb-2">
+              <span className={sectionTitle}>Links</span>
+              {issue.blocked_by_count > 0 && (
+                <span className="flex items-center gap-1 t-meta">
+                  <Glyph kind="blocked" />
+                  blocked
+                </span>
+              )}
             </div>
             {issue.links && issue.links.length > 0 && (
-              <div className="mb-2 divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+              <div className="mb-2 divide-y divide-line">
                 {issue.links.map((l) => (
-                  <div key={l.kind + l.issue.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                  <div key={l.kind + l.issue.id} className="flex items-center justify-between gap-2 px-2 py-2 t-table">
                     <button
                       onClick={() => onSelectIssueRef(l.issue.identifier)}
                       className="flex items-center gap-2 min-w-0 text-left hover:underline cursor-pointer"
                     >
-                      <span className="text-zinc-400 shrink-0">{LINK_LABELS[l.kind]}</span>
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: l.issue.state_color }} />
-                      <span className="font-mono text-zinc-400">{l.issue.identifier}</span>
-                      <span className="text-zinc-800 dark:text-zinc-200 truncate">{l.issue.title}</span>
+                      <span className="t-meta shrink-0">{LINK_LABELS[l.kind]}</span>
+                      <span className="t-meta shrink-0">{l.issue.identifier}</span>
+                      <span className={`truncate ${l.issue.state_category === 'completed' || l.issue.state_category === 'canceled' ? 'text-dim' : 'text-fg'}`}>{l.issue.title}</span>
+                      <span className="t-meta shrink-0 inline-flex items-center gap-1">
+                        <Glyph kind={stateGlyph(l.issue.state_category, l.issue.state_name)} />
+                        {l.issue.state_name}
+                      </span>
                     </button>
                     <button
                       title="Remove link"
+                      aria-label="Remove link"
                       onClick={() => void handleUnlink(l.issue.identifier)}
-                      className="text-zinc-400 hover:text-rose-500 shrink-0 cursor-pointer"
+                      className="btn p-1 text-muted shrink-0 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -566,9 +567,10 @@ export function IssueDrawer({
             )}
             <form onSubmit={handleLink} className="flex items-center gap-2">
               <select
+                aria-label="Link kind"
                 value={linkKind}
                 onChange={(e) => setLinkKind(e.target.value as LinkKind)}
-                className="px-2 py-1.5 rounded-lg text-xs border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900"
+                className="input px-2 py-1 t-table"
               >
                 {(Object.keys(LINK_LABELS) as LinkKind[]).map((k) => (
                   <option key={k} value={k}>
@@ -581,35 +583,27 @@ export function IssueDrawer({
                 value={linkTarget}
                 onChange={(e) => setLinkTarget(e.target.value)}
                 placeholder={`${issue.project_key}-…`}
-                className="w-28 px-3 py-1.5 rounded-lg text-xs border border-zinc-200 dark:border-zinc-800 bg-transparent font-mono"
+                className="input w-28 px-3 py-1 t-table"
               />
-              <button
-                type="submit"
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 cursor-pointer"
-              >
+              <button type="submit" className="btn flex items-center gap-1 px-2 py-1 t-table cursor-pointer">
                 <Plus className="w-3.5 h-3.5" /> Link
               </button>
             </form>
-            {linkError && <p className="mt-1 text-xs text-rose-500">{linkError}</p>}
+            {linkError && <ErrorLine text={linkError} />}
           </div>
 
-          {/* Activity Log */}
+          {/* Activity */}
           {activities.length > 0 && (
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
-                <ActivityIcon className="w-3.5 h-3.5" /> Activity
-              </div>
-              <div className="space-y-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              <div className={`${sectionTitle} mb-2`}>Activity</div>
+              <div className="space-y-1 t-meta">
                 {activities.map((ac) => (
                   <div key={ac.id} className="flex items-center justify-between gap-2">
                     <span>
-                      <strong className="text-zinc-700 dark:text-zinc-300">{ac.actor_name}</strong>
-                      {ac.via && <ViaBadge via={ac.via} />}{' '}
-                      {describeActivity(ac)}
+                      <span className="text-fg">{ac.actor_name}</span>
+                      {ac.via && <ViaBadge via={ac.via} />} {describeActivity(ac)}
                     </span>
-                    <span className="text-[11px] text-zinc-400 shrink-0">
-                      {new Date(ac.created_at).toLocaleString()}
-                    </span>
+                    <span className="shrink-0">{new Date(ac.created_at).toLocaleString()}</span>
                   </div>
                 ))}
               </div>
@@ -618,45 +612,50 @@ export function IssueDrawer({
 
           {/* Comments */}
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3">
-              <MessageSquare className="w-3.5 h-3.5" /> Comments ({comments.length})
-            </div>
-            <div className="space-y-3 mb-4">
+            <div className={`${sectionTitle} mb-3`}>Comments ({comments.length})</div>
+            <div className="mb-6 divide-y divide-line">
               {comments.map((cm) => (
-                <div
-                  key={cm.id}
-                  className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40"
-                >
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-                      {cm.author_name}
-                      {cm.via && <ViaBadge via={cm.via} />}
+                // rounded-xl: no visual effect without a background; tests find a comment by it.
+                <div key={cm.id} className="rounded-xl py-4 first:pt-0">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="flex items-center gap-2">
+                      <span className="text-[13px] leading-5 font-medium text-fg">
+                        {cm.author_name}
+                        {cm.via && <ViaBadge via={cm.via} />}
+                      </span>
+                      <span className="t-meta">
+                        {new Date(cm.created_at).toLocaleString()}
+                        {cm.updated_at !== cm.created_at && (
+                          <>
+                            {' '}
+                            <span title={new Date(cm.updated_at).toLocaleString()}>(edited)</span>
+                          </>
+                        )}
+                      </span>
                     </span>
-                    <span className="flex items-center gap-2 text-zinc-400">
-                      {new Date(cm.created_at).toLocaleString()}
-                      {cm.updated_at !== cm.created_at && <span title={new Date(cm.updated_at).toLocaleString()}>(edited)</span>}
-                      {(cm.author_id === currentUser.id || currentUser.role === 'admin') && editingComment !== cm.id && (
-                        <>
-                          <button
-                            title="Edit comment"
-                            onClick={() => {
-                              setEditingComment(cm.id);
-                              setCommentDraft(cm.body);
-                            }}
-                            className="hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
-                          >
-                            <Edit2 className="w-3 h-3" />
-                          </button>
-                          <button
-                            title="Delete comment"
-                            onClick={() => void removeComment(cm.id)}
-                            className="hover:text-rose-500 cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </>
-                      )}
-                    </span>
+                    {(cm.author_id === currentUser.id || currentUser.role === 'admin') && editingComment !== cm.id && (
+                      <span className="flex items-center gap-1 text-muted">
+                        <button
+                          title="Edit comment"
+                          aria-label="Edit comment"
+                          onClick={() => {
+                            setEditingComment(cm.id);
+                            setCommentDraft(cm.body);
+                          }}
+                          className="btn p-1 cursor-pointer"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          title="Delete comment"
+                          aria-label="Delete comment"
+                          onClick={() => void removeComment(cm.id)}
+                          className="btn p-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </span>
+                    )}
                   </div>
                   {editingComment === cm.id ? (
                     <div className="space-y-2">
@@ -667,14 +666,14 @@ export function IssueDrawer({
                         issueId={issue.id}
                         onSubmitShortcut={() => void saveComment(cm.id)}
                       />
-                      <div className="flex justify-end gap-2 text-xs">
-                        <button onClick={() => setEditingComment(null)} className="px-2.5 py-1 text-zinc-500 cursor-pointer">
+                      <div className="flex justify-end gap-2">
+                        <button onClick={() => setEditingComment(null)} className="btn px-3 py-1 t-table cursor-pointer">
                           Cancel
                         </button>
                         <button
                           onClick={() => void saveComment(cm.id)}
                           disabled={!commentDraft.trim()}
-                          className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer"
+                          className="btn-primary px-3 py-1 t-table cursor-pointer"
                         >
                           Save
                         </button>
@@ -700,9 +699,9 @@ export function IssueDrawer({
                 <button
                   onClick={() => void handleAddComment()}
                   disabled={!commentBody.trim()}
-                  className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium disabled:opacity-40 cursor-pointer"
+                  className="btn-primary px-3 py-1 t-table cursor-pointer"
                 >
-                  Comment
+                  Post comment
                 </button>
               </div>
             </div>
@@ -713,13 +712,20 @@ export function IssueDrawer({
   );
 }
 
+// ErrorLine says what went wrong, with the "stopped" glyph and no color.
+function ErrorLine({ text }: { text: string }) {
+  return (
+    <p className="mt-2 flex items-center gap-1 t-meta text-fg">
+      <Glyph kind="stopped" />
+      {text}
+    </p>
+  );
+}
+
 // ViaBadge marks a comment or change made through an API token, such as a coding agent.
 function ViaBadge({ via }: { via: string }) {
   return (
-    <span
-      title={`Made through the API token "${via}"`}
-      className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 text-[10px] font-medium"
-    >
+    <span title={`Made through the API token "${via}"`} className="ml-2 px-1 rounded bg-raised t-meta font-normal">
       via {via}
     </span>
   );

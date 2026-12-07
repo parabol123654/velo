@@ -97,7 +97,7 @@ const open = (user: User) =>
 
 async function addHook(url: string) {
   await userEvent.type(screen.getByPlaceholderText('https://example.com/velo-hook'), url);
-  await userEvent.click(screen.getByText('Add Webhook'));
+  await userEvent.click(screen.getByText('Add webhook'));
 }
 
 describe('QA Settings webhooks', () => {
@@ -112,7 +112,7 @@ describe('QA Settings webhooks', () => {
     // The URL box is cleared for the next one.
     expect((screen.getByPlaceholderText('https://example.com/velo-hook') as HTMLInputElement).value).toBe('');
 
-    await userEvent.click(screen.getByText('Labels & Data Portability'));
+    await userEvent.click(screen.getByText('Labels and data'));
     await userEvent.click(screen.getByText('Webhooks'));
     expect(await screen.findByText('https://ci.example.com/x')).toBeTruthy();
     expect(screen.queryByText(SECRET)).toBeNull();
@@ -218,7 +218,7 @@ describe('QA Settings webhooks', () => {
     open(member);
     await waitFor(() => expect(calls.some((c) => c.path === '/api/projects')).toBe(true));
     expect(screen.queryByText('Webhooks')).toBeNull();
-    expect(screen.queryByText('Outgoing Webhooks')).toBeNull();
+    expect(screen.queryByText('Outgoing webhooks')).toBeNull();
     expect(calls.some((c) => c.path.startsWith('/api/webhooks'))).toBe(false);
   });
 });

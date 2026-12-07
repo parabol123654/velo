@@ -32,8 +32,8 @@ function fill(withName: boolean) {
 
 describe('AuthScreen 429 handling', () => {
   for (const tc of [
-    { mode: 'setup', hasUsers: false, invite: null, button: 'Initialize Workspace', path: '/api/auth/setup' },
-    { mode: 'invite', hasUsers: true, invite: 'abc123', button: 'Join Workspace', path: '/api/auth/accept-invite' },
+    { mode: 'setup', hasUsers: false, invite: null, button: 'Initialize workspace', path: '/api/auth/setup' },
+    { mode: 'invite', hasUsers: true, invite: 'abc123', button: 'Join workspace', path: '/api/auth/accept-invite' },
   ]) {
     it(`shows the throttle message on ${tc.mode} and re-enables the form`, async () => {
       const calls = stub429();

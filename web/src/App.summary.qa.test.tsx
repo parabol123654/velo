@@ -159,7 +159,7 @@ describe('board lists without descriptions (QA)', () => {
     const box = descBox();
     expect(box.value).toBe('Bravo **secret** body\n\n- [ ] keep me');
     await userEvent.type(box, '\nmore');
-    await userEvent.click(screen.getByText('Save Description'));
+    await userEvent.click(screen.getByText('Save description'));
     await waitFor(() => expect(patches().length).toBe(1));
     expect(patches()[0].body).toEqual({ description: 'Bravo **secret** body\n\n- [ ] keep me\nmore' });
   });

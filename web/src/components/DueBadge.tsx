@@ -1,8 +1,9 @@
-import { CalendarDays } from 'lucide-react';
 import type { Issue } from '../api';
 import { isOverdue } from '../due';
+import { Glyph } from './Glyph';
 
-// DueBadge shows an issue's due date, in red when it is overdue (#5).
+// DueBadge shows an issue's due date as text (#5). Overdue is said in words,
+// with the "waiting" glyph (it waits on someone), never by color.
 export function DueBadge({ issue }: { issue: Pick<Issue, 'due_date' | 'state_category'> }) {
   if (!issue.due_date) return null;
   const overdue = isOverdue(issue);
@@ -10,9 +11,15 @@ export function DueBadge({ issue }: { issue: Pick<Issue, 'due_date' | 'state_cat
     <span
       aria-label={`Due ${issue.due_date}${overdue ? ', overdue' : ''}`}
       title={overdue ? 'Overdue' : 'Due date'}
-      className={`inline-flex items-center gap-0.5 text-[10px] ${overdue ? 'text-rose-500 font-medium' : 'text-zinc-400'}`}
+      className={`inline-flex items-center gap-1 t-meta ${overdue ? 'text-fg' : ''}`}
     >
-      <CalendarDays className="w-3 h-3" />
+      {overdue && (
+        <>
+          <Glyph kind="waiting" />
+          <span>Overdue</span>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
       {issue.due_date}
     </span>
   );

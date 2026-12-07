@@ -2,14 +2,233 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Native controls (date inputs, selects, scrollbars) follow the theme. */
+/* Be Vietnam Pro, embedded (SIL OFL 1.1, see /fonts/OFL.txt). One family,
+   three weights: hierarchy comes from size, never from weight above 500. */
+@font-face {
+  font-family: 'Be Vietnam Pro';
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/BeVietnamPro-Light.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Be Vietnam Pro';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/BeVietnamPro-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Be Vietnam Pro';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/BeVietnamPro-Medium.ttf') format('truetype');
+}
+
+/* Grayscale tokens: R, G and B differ by at most 3 in every value (the
+   style's tolerance). Same roles in both themes. */
+:root {
+  --bg: #f4f4f4;
+  --surface: #ffffff;
+  --raised: #eaeaea;
+  --line: #d6d7d8;
+  --line-strong: #8a8c8d;
+  --text: #1e1f20;
+  --text-strong: #000000;
+  --text-muted: #5c5e5f;
+  --text-dim: #666869; /* 4.6:1 on raised, where faded rows hover */
+  --invert-bg: #1e1f20;
+  --invert-text: #ffffff;
+  --invert-muted: #b4b6b7;
+  --big-number-weight: 400;
+  color-scheme: light;
+}
 .dark {
+  --bg: #0b0c0c;
+  --surface: #151616;
+  --raised: #1e1f20;
+  --line: #3c3d3e;
+  --line-strong: #6e7071;
+  --text: #e1e3e4;
+  --text-strong: #ffffff;
+  --text-muted: #9a9c9d;
+  --text-dim: #868889;
+  --invert-bg: #e1e3e4;
+  --invert-text: #000000;
+  --invert-muted: #3c3d3e;
+  --big-number-weight: 300;
   color-scheme: dark;
 }
 
+/* Utilities: bg-bg, bg-surface, bg-raised, text-fg, text-strong, text-muted,
+   text-dim, border-line, border-line-strong, bg-invert, text-invert, ... */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--text);
+  --color-strong: var(--text-strong);
+  --color-muted: var(--text-muted);
+  --color-dim: var(--text-dim);
+  --color-invert: var(--invert-bg);
+  --color-on-invert: var(--invert-text);
+  --color-invert-muted: var(--invert-muted);
+}
+
+@theme {
+  --font-sans: 'Be Vietnam Pro', system-ui, sans-serif;
+  /* No monospace anywhere, not even for IDs or code. */
+  --font-mono: 'Be Vietnam Pro', system-ui, sans-serif;
+  /* Never above 500. */
+  --font-weight-semibold: 500;
+  --font-weight-bold: 500;
+  --font-weight-extrabold: 500;
+  --font-weight-black: 500;
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+}
+
 @layer base {
+  html,
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 22px;
+    font-variant-numeric: proportional-nums;
+  }
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  strong,
+  b,
+  th {
+    font-weight: 500;
+  }
+  ::selection {
+    background: var(--invert-bg);
+    color: var(--invert-text);
+  }
+  /* Visible focus ring, 2px, offset 2px. */
+  :focus-visible {
+    outline: 2px solid var(--text-strong);
+    outline-offset: 2px;
+  }
+  button,
+  a,
+  [role='button'],
+  [class*='hover:bg-raised'],
+  input,
+  select,
+  textarea {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+}
+
+@layer components {
+  /* Type scale: size carries hierarchy. */
+  .t-title {
+    font-size: 28px;
+    line-height: 36px;
+    font-weight: 500;
+    color: var(--text-strong);
+  }
+  .t-number {
+    font-size: 24px;
+    line-height: 30px;
+    font-weight: var(--big-number-weight);
+    color: var(--text-strong);
+  }
+  .t-section {
+    font-size: 18px;
+    line-height: 26px;
+    font-weight: 500;
+    color: var(--text-strong);
+  }
+  .t-body {
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .t-table {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .t-meta {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-muted);
+  }
+  /* The only accent: an inverted block, for what waits on the user. */
+  .btn-primary {
+    background: var(--invert-bg);
+    color: var(--invert-text);
+    border-radius: 4px;
+  }
+  .btn-primary:hover {
+    background: var(--text-strong);
+  }
+  .btn-primary:disabled {
+    background: var(--raised);
+    color: var(--text-dim);
+  }
+  .btn {
+    border-radius: 4px;
+    color: var(--text);
+  }
+  /* A neutral action that still reads as a button: a raised block. */
+  .btn-secondary {
+    border-radius: 4px;
+    color: var(--text);
+    background: var(--raised);
+  }
+  .btn-secondary:hover {
+    background: var(--line);
+  }
+  .btn-secondary:disabled {
+    color: var(--text-dim);
+    background: var(--raised);
+  }
+  .btn:hover,
+  .hoverable:hover {
+    background: var(--raised);
+  }
+  .input {
+    background: var(--raised);
+    color: var(--text);
+    border-radius: 4px;
+    border: 1px solid var(--line-strong);
+  }
+  .input::placeholder {
+    color: var(--text-muted);
+  }
+  .spin {
+    animation: spin 1s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

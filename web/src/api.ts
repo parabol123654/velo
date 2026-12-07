@@ -457,11 +457,12 @@ export function tokenScopeLabel(t: Pick<APIToken, 'access' | 'project_keys'>): s
 }
 
 export const PRIORITIES = [
-  { value: 0, label: 'No priority', short: '—', color: 'text-zinc-400' },
-  { value: 1, label: 'Low', short: 'Low', color: 'text-sky-500' },
-  { value: 2, label: 'Medium', short: 'Med', color: 'text-amber-500' },
-  { value: 3, label: 'High', short: 'High', color: 'text-orange-500' },
-  { value: 4, label: 'Urgent', short: 'Urgent', color: 'text-rose-500 font-semibold' },
+  // Grayscale only: the label carries the meaning, not a color.
+  { value: 0, label: 'No priority', short: '—', color: 'text-dim' },
+  { value: 1, label: 'Low', short: 'Low', color: 'text-muted' },
+  { value: 2, label: 'Medium', short: 'Medium', color: 'text-muted' },
+  { value: 3, label: 'High', short: 'High', color: 'text-fg' },
+  { value: 4, label: 'Urgent', short: 'Urgent', color: 'text-fg' },
 ] as const;
 
 export function getPriorityMeta(p: number) {

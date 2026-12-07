@@ -279,9 +279,9 @@ describe('theme while overlays are open (QA)', () => {
     fakeOS(false);
     await renderBoard();
     await userEvent.keyboard('{Control>}k{/Control}');
-    await screen.findByRole('button', { name: /Next Theme/ });
+    await screen.findByRole('button', { name: /Next theme/ });
     await userEvent.keyboard('{ArrowUp}{Enter}');
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Next Theme/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Next theme/ })).toBeNull());
     expect(pressed()).toEqual(['Light theme']);
     expect(isDarkPage()).toBe(false);
     // Enter in the palette must not also open the focused issue.
@@ -292,16 +292,16 @@ describe('theme while overlays are open (QA)', () => {
   it('switching from the palette while the settings modal is open keeps the modal and changes the theme', async () => {
     fakeOS(false);
     await renderBoard();
-    await userEvent.click(screen.getByRole('button', { name: /Settings, Tokens & MCP/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Settings$/ }));
     const before = document.body.innerHTML.length;
     expect(before).toBeGreaterThan(0);
     await userEvent.keyboard('{Control>}k{/Control}');
-    await userEvent.click(await screen.findByRole('button', { name: /Next Theme/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Next theme/ }));
     await userEvent.keyboard('{Control>}k{/Control}');
-    await userEvent.click(await screen.findByRole('button', { name: /Next Theme/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Next theme/ }));
     expect(localStorage.getItem('velo-theme')).toBe('dark');
     expect(isDarkPage()).toBe(true);
-    expect(screen.getAllByText(/API Tokens|Tokens/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/API tokens/i).length).toBeGreaterThan(0);
   });
 
   it('theme buttons still work while the issue drawer is open', async () => {
@@ -358,15 +358,14 @@ describe('theme keyboard access (QA)', () => {
 });
 
 describe('theme outside the board (QA)', () => {
-  it('the boot screen has light and dark colors, and a saved Dark theme is applied during boot', async () => {
+  it('the boot screen uses the theme background token, and a saved Dark theme is applied during boot', async () => {
     hangAuth = true;
     fakeOS(false);
     localStorage.setItem('velo-theme', 'dark');
     render(<App />);
     const boot = screen.getByText('Loading Velo...');
-    expect(boot.className).toMatch(/\bbg-zinc-50\b/);
-    expect(boot.className).toMatch(/\bdark:bg-zinc-950\b/);
-    expect(boot.className).not.toMatch(/(^|\s)bg-zinc-9\d0(\s|$)/);
+    // The page background is the bg-bg token, which switches with the theme.
+    expect(boot.className).toMatch(/\bbg-bg\b/);
     await waitFor(() => expect(isDarkPage()).toBe(true));
   });
 

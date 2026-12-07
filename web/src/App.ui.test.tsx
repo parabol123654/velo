@@ -312,7 +312,7 @@ describe('theme', () => {
     await renderBoard();
     const next = async () => {
       await userEvent.keyboard('{Control>}k{/Control}');
-      await userEvent.click(await screen.findByRole('button', { name: /Next Theme/ }));
+      await userEvent.click(await screen.findByRole('button', { name: /Next theme/ }));
     };
     await next();
     expect(localStorage.getItem('velo-theme')).toBe('light');

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Zap,
   Plus,
   Search,
   LayoutGrid,
@@ -14,7 +13,6 @@ import {
   LogOut,
   MessageSquare,
   GitBranch,
-  FolderPlus,
   Trash2,
   Filter,
   Bookmark,
@@ -45,6 +43,7 @@ import { NewIssueModal } from './components/NewIssueModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { DueBadge } from './components/DueBadge';
+import { Glyph, isFaded, issueGlyph, stateGlyph } from './components/Glyph';
 import { applyEvent, LiveEvent } from './live';
 import { dropPosition } from './board';
 import { applyTheme, loadTheme, saveTheme, systemQuery, Theme } from './theme';
@@ -458,7 +457,7 @@ export function App() {
 
   if (booting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950 text-zinc-500 dark:text-zinc-400 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-bg text-muted t-body">
         Loading Velo...
       </div>
     );
@@ -585,56 +584,56 @@ export function App() {
   };
 
   return (
-    <div className="h-screen flex bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 overflow-hidden">
+    <div className="h-screen flex bg-bg text-fg overflow-hidden">
       {/* Sidebar */}
-      <aside className="w-60 shrink-0 border-r border-zinc-200 dark:border-zinc-800/90 bg-zinc-100/60 dark:bg-zinc-900/50 flex flex-col">
-        <div className="px-4 py-3.5 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800/80">
+      <aside className="w-60 shrink-0 bg-surface flex flex-col">
+        <div className="px-4 h-14 flex items-center justify-between border-b border-line">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
-              <Zap className="w-4 h-4" />
-            </div>
-            <span className="font-bold tracking-tight text-sm">Velo</span>
+            <span className="t-section">Velo</span>
             <span
               title={sseConnected ? 'Real-time SSE connected' : 'Reconnecting...'}
-              className={`w-2 h-2 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'}`}
-            />
+              className="t-meta inline-flex items-center gap-1"
+            >
+              <Glyph kind={sseConnected ? 'done' : 'running'} />
+              {sseConnected ? 'Live' : 'Reconnecting'}
+            </span>
           </div>
           <button
             onClick={() => setCmdOpen(true)}
             title="Command Palette (Cmd+K)"
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-500 cursor-pointer"
+            className="btn flex items-center gap-1 px-2 py-1 t-meta cursor-pointer"
           >
             <Search className="w-3 h-3" />
-            <span className="font-mono text-[10px]">⌘K</span>
+            <span>⌘K</span>
           </button>
         </div>
 
         {/* Projects */}
-        <div className="p-3 flex-1 overflow-y-auto space-y-5">
+        <div className="p-3 flex-1 overflow-y-auto space-y-6">
           <button
             onClick={() => setInboxOpen(true)}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-              inboxOpen
-                ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
+            aria-current={inboxOpen ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-2 py-1.5 rounded t-table cursor-pointer ${
+              inboxOpen ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
             }`}
           >
             <span className="flex items-center gap-2">
-              <Bell className="w-3.5 h-3.5" /> Inbox
+              <Bell className="w-3.5 h-3.5 text-muted" aria-hidden /> Inbox
             </span>
             {unreadCount > 0 && (
-              <span className="min-w-5 px-1.5 rounded-full bg-indigo-600 text-white text-[10px] text-center">
+              <span className="min-w-5 px-1.5 rounded bg-invert text-on-invert t-meta text-center" aria-label={`${unreadCount} unread`}>
                 {unreadCount}
               </span>
             )}
           </button>
           <div>
-            <div className="flex items-center justify-between px-2 mb-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Projects</span>
+            <div className="flex items-center justify-between px-2 mb-1">
+              <span className="t-meta">Projects</span>
               <button
                 onClick={() => setNewProjectOpen(true)}
-                className="text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                className="btn p-1 text-muted cursor-pointer"
                 title="Create project"
+                aria-label="New project"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -648,19 +647,16 @@ export function App() {
                     setInboxOpen(false);
                     void loadWorkspace(p.key);
                   }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                    p.key === activeKey
-                      ? 'bg-indigo-600/10 text-indigo-600 dark:text-indigo-300'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
+                  aria-current={p.key === activeKey ? 'true' : undefined}
+                  className={`w-full flex items-center justify-between px-2 py-1.5 rounded t-table cursor-pointer ${
+                    p.key === activeKey ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
                   }`}
                 >
                   <div className="flex items-center gap-2 truncate">
-                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                      {p.key}
-                    </span>
+                    <span className="t-meta">{p.key}</span>
                     <span className="truncate">{p.name}</span>
                   </div>
-                  <span className="text-[11px] text-zinc-400">{p.open_issue_count}</span>
+                  <span className="t-meta text-right">{p.open_issue_count}</span>
                 </button>
               ))}
             </div>
@@ -668,28 +664,25 @@ export function App() {
 
           {currentProject && (
             <div>
-              <span className="block px-2 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Views
-              </span>
+              <span className="block px-2 mb-1 t-meta">Views</span>
               <div className="space-y-0.5">
                 {[
                   { id: 'board' as const, label: 'Board', icon: LayoutGrid },
-                  { id: 'list' as const, label: 'All Issues', icon: List },
+                  { id: 'list' as const, label: 'All issues', icon: List },
                   { id: 'backlog' as const, label: 'Backlog', icon: Inbox },
-                  { id: 'cycles' as const, label: 'Cycles / Sprints', icon: Timer },
+                  { id: 'cycles' as const, label: 'Cycles', icon: Timer },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
                     <button
                       key={item.id}
                       onClick={() => changeView(item.id)}
-                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-                        !inboxOpen && view === item.id
-                          ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
+                      aria-current={!inboxOpen && view === item.id ? 'page' : undefined}
+                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded t-table cursor-pointer ${
+                        !inboxOpen && view === item.id ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
+                      <Icon className="w-3.5 h-3.5 text-muted" />
                       <span>{item.label}</span>
                     </button>
                   );
@@ -700,17 +693,13 @@ export function App() {
 
           {currentProject && savedFilters.length > 0 && (
             <div>
-              <span className="block px-2 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Saved filters
-              </span>
+              <span className="block px-2 mb-1 t-meta">Saved filters</span>
               <div className="space-y-0.5">
                 {savedFilters.map((f) => (
                   <div
                     key={f.id}
-                    className={`group w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium ${
-                      query === f.query
-                        ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                        : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
+                    className={`group w-full flex items-center gap-2 px-2 py-1.5 rounded t-table ${
+                      query === f.query ? 'bg-raised text-strong' : 'text-fg hover:bg-raised'
                     }`}
                   >
                     <button
@@ -718,7 +707,7 @@ export function App() {
                       title={f.query}
                       className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
                     >
-                      <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                      <Bookmark className="w-3.5 h-3.5 shrink-0 text-muted" />
                       <span className="truncate">{f.name}</span>
                     </button>
                     <button
@@ -729,7 +718,7 @@ export function App() {
                       }}
                       title="Rename"
                       aria-label={`Rename filter ${f.name}`}
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 text-muted hover:text-strong cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -740,7 +729,7 @@ export function App() {
                       }}
                       title="Delete"
                       aria-label={`Delete filter ${f.name}`}
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 text-zinc-400 hover:text-red-500 cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 text-muted hover:text-strong cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -752,15 +741,16 @@ export function App() {
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-zinc-200 dark:border-zinc-800/80 space-y-1">
+        <div className="p-3 space-y-1">
           <button
             onClick={() => setSettingsOpen(true)}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 cursor-pointer"
+            title="Settings, tokens and MCP"
+            className="btn w-full flex items-center gap-2 px-2 py-1.5 t-table text-left cursor-pointer"
           >
-            <Settings className="w-3.5 h-3.5" /> Settings, Tokens & MCP
+            <Settings className="w-3.5 h-3.5 text-muted" aria-hidden /> Settings
           </button>
-          <div className="flex items-center justify-between px-2.5 pt-1 text-xs text-zinc-500">
-            <span className="truncate font-medium text-zinc-700 dark:text-zinc-300">{user.name}</span>
+          <div className="flex items-center justify-between px-2 pt-1 t-table text-muted">
+            <span className="truncate text-fg">{user.name}</span>
             <div className="flex items-center gap-1" role="group" aria-label="Theme">
               {(
                 [
@@ -776,9 +766,7 @@ export function App() {
                   aria-label={label}
                   aria-pressed={theme === t}
                   className={`p-1 rounded cursor-pointer ${
-                    theme === t
-                      ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                      : 'hover:bg-zinc-200 dark:hover:bg-zinc-800'
+                    theme === t ? 'bg-raised text-strong' : 'hover:bg-raised'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -787,7 +775,7 @@ export function App() {
               <button
                 onClick={() => void api.logout().then(() => setUser(null))}
                 title="Sign out"
-                className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                className="btn p-1 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
@@ -807,32 +795,30 @@ export function App() {
           />
         ) : !currentProject ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-600/10 text-indigo-500 flex items-center justify-center mb-4">
-              <FolderPlus className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-semibold mb-1">Create your first project</h2>
-            <p className="text-xs text-zinc-500 max-w-sm mb-5">
-              Projects group issues with automatic identifiers like <code className="font-mono">DEV-1</code>, default Kanban states, and instant MCP access.
+            <h2 className="t-section mb-2">Create your first project</h2>
+            <p className="t-body text-muted max-w-sm mb-6">
+              Projects group issues with automatic identifiers like DEV-1, default Kanban states, and instant MCP access.
             </p>
             <button
               onClick={() => setNewProjectOpen(true)}
-              className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium cursor-pointer"
+              className="btn-primary px-4 py-2 t-body font-medium cursor-pointer"
             >
-              + New Project
+              New project
             </button>
           </div>
         ) : (
           <>
             {/* Top Bar */}
-            <header className="h-13 shrink-0 px-6 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-4">
+            <header className="h-14 shrink-0 px-6 bg-surface border-b border-line flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
-                <h1 className="font-semibold text-sm truncate">{currentProject.name}</h1>
+                <h1 className="t-section truncate">{currentProject.name}</h1>
                 <select
+                  aria-label="Cycle filter"
                   value={filterCycle}
                   onChange={(e) => setFilterCycle(e.target.value)}
-                  className="text-xs px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300"
+                  className="input t-table px-2 py-1"
                 >
-                  <option value="">All Cycles</option>
+                  <option value="">All cycles</option>
                   {cycles.map((c) => (
                     <option key={c.id} value={c.id}>
                       Cycle: {c.name}
@@ -840,11 +826,12 @@ export function App() {
                   ))}
                 </select>
                 <select
+                  aria-label="Assignee filter"
                   value={filterAssignee}
                   onChange={(e) => setFilterAssignee(e.target.value)}
-                  className="text-xs px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300"
+                  className="input t-table px-2 py-1"
                 >
-                  <option value="">All Assignees</option>
+                  <option value="">All assignees</option>
                   {assignableUsers(users, filterAssignee).map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
@@ -852,7 +839,7 @@ export function App() {
                   ))}
                 </select>
                 <div className="relative flex items-center min-w-0" title={queryError || 'e.g. assignee:me is:open label:bug priority:>=high'}>
-                  <Filter className="absolute left-2 w-3 h-3 text-zinc-400" />
+                  <Filter className="absolute left-2 w-3 h-3 text-muted" />
                   <input
                     value={queryDraft}
                     onChange={(e) => setQueryDraft(e.target.value)}
@@ -865,23 +852,27 @@ export function App() {
                     aria-label="Filter issues"
                     aria-invalid={!!queryError}
                     aria-describedby={queryError ? 'query-error' : undefined}
-                    className={`w-64 text-xs pl-6 pr-6 py-1 rounded-md border bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 ${
-                      queryError ? 'border-red-400' : 'border-zinc-200 dark:border-zinc-800'
-                    }`}
+                    className="input w-64 t-table pl-6 pr-6 py-1"
                   />
                   {queryDraft && (
                     <button
                       onClick={() => applyQuery('')}
                       title="Clear filter"
-                      className="absolute right-1.5 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                      className="absolute right-1.5 text-muted hover:text-strong cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
                   )}
                 </div>
                 {queryError ? (
-                  <span id="query-error" role="status" className="text-[11px] text-red-500 truncate max-w-xs" title={queryError}>
-                    {queryError}
+                  <span
+                    id="query-error"
+                    role="status"
+                    className="t-meta text-fg inline-flex items-center gap-1 truncate max-w-xs"
+                    title={queryError}
+                  >
+                    <Glyph kind="stopped" />
+                    <span className="truncate">{queryError}</span>
                   </span>
                 ) : (
                   query &&
@@ -889,7 +880,7 @@ export function App() {
                     <button
                       onClick={() => void saveCurrentQuery()}
                       title="Save this filter"
-                      className="flex items-center gap-1 text-[11px] text-zinc-500 hover:text-indigo-600 cursor-pointer shrink-0"
+                      className="btn flex items-center gap-1 px-2 py-1 t-meta cursor-pointer shrink-0"
                     >
                       <Bookmark className="w-3 h-3" /> Save
                     </button>
@@ -902,16 +893,18 @@ export function App() {
                   setNewIssueDefaultState('');
                   setNewIssueOpen(true);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shrink-0 cursor-pointer"
+                aria-label="New issue"
+                aria-keyshortcuts="C"
+                className="btn-primary flex items-center gap-2 px-3 py-1.5 t-table font-medium shrink-0 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" /> New Issue
-                <kbd className="ml-1 px-1 rounded bg-indigo-700/80 text-[10px] font-mono">C</kbd>
+                <Plus className="w-3.5 h-3.5" aria-hidden /> New issue
+                <kbd className="ml-1 text-invert-muted t-meta">C</kbd>
               </button>
             </header>
 
             {/* View Body */}
             {view === 'board' && (
-              <div className="flex-1 overflow-x-auto p-5">
+              <div className="flex-1 overflow-x-auto p-6">
                 <div className="flex gap-4 h-full min-w-max">
                   {states.map((st) => {
                     const colIssues = filteredIssues
@@ -928,28 +921,30 @@ export function App() {
                           const ident = e.dataTransfer.getData('text/plain');
                           if (ident) void handleDropOnColumn(ident, st.id);
                         }}
-                        className="w-72 flex flex-col rounded-xl bg-zinc-100/80 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800/70"
+                        className="w-72 flex flex-col rounded-lg bg-raised/40"
                       >
-                        <div className="px-3.5 py-2.5 flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-xs font-semibold">
-                            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: st.color }} />
-                            <span>{st.name}</span>
-                            <span className="text-zinc-400 font-normal">{colIssues.length}</span>
-                          </div>
+                        <div className="px-3 py-2 flex items-center gap-2 t-table text-muted">
+                          <Glyph kind={stateGlyph(st.category, st.name)} />
+                          <span className="flex-1 truncate">{st.name}</span>
+                          <span className="text-dim text-right">{colIssues.length}</span>
                           <button
                             onClick={() => {
                               setNewIssueDefaultState(st.id);
                               setNewIssueOpen(true);
                             }}
-                            className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                            title={`New issue in ${st.name}`}
+                            aria-label={`New issue in ${st.name}`}
+                            className="btn p-1 text-muted cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto px-2.5 pb-2.5 space-y-2">
+                        <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2">
                           {colIssues.map((iss) => {
                             const prio = getPriorityMeta(iss.priority);
+                            const faded = isFaded(iss);
+                            const focused = filteredIssues[focusedIdx]?.id === iss.id;
                             return (
                               <div
                                 key={iss.id}
@@ -967,53 +962,47 @@ export function App() {
                                   }
                                 }}
                                 onClick={() => setSelectedIssueRef(iss.identifier)}
-                                className="p-3 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-indigo-500/50 shadow-2xs cursor-pointer transition group"
+                                className={`group p-3 rounded-lg cursor-pointer hover:bg-raised ${
+                                  focused ? 'bg-raised' : 'bg-surface'
+                                }`}
                               >
-                                <div className="flex items-center justify-between text-[11px] mb-1">
-                                  <span className="font-mono text-zinc-400">{iss.identifier}</span>
-                                  <span className={prio.color}>{prio.short}</span>
-                                </div>
-                                <div className="text-xs font-medium text-zinc-800 dark:text-zinc-100 leading-snug mb-2">
-                                  {iss.title}
-                                </div>
-                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                  <div className="flex items-center gap-1 flex-wrap">
-                                    {iss.labels.map((lb) => (
-                                      <span
-                                        key={lb.id}
-                                        className="px-1.5 py-0.2 rounded text-[10px] text-white"
-                                        style={{ backgroundColor: lb.color }}
-                                      >
-                                        {lb.name}
-                                      </span>
-                                    ))}
-                                    {iss.sub_issue_count > 0 && (
-                                      <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-400">
-                                        <GitBranch className="w-3 h-3" />
-                                        {iss.sub_issue_done_count}/{iss.sub_issue_count}
-                                      </span>
-                                    )}
-                                    {iss.blocked_by_count > 0 && (
-                                      <span
-                                        title="Blocked by an unfinished issue"
-                                        className="px-1.5 rounded bg-rose-500/10 text-rose-500 text-[10px] font-medium"
-                                      >
-                                        Blocked
-                                      </span>
-                                    )}
-                                    {iss.comment_count > 0 && (
-                                      <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-400">
-                                        <MessageSquare className="w-3 h-3" />
-                                        {iss.comment_count}
-                                      </span>
-                                    )}
-                                    <DueBadge issue={iss} />
-                                  </div>
-                                  {iss.assignee_name && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
-                                      {iss.assignee_name}
+                                <div className="t-meta mb-1">{iss.identifier}</div>
+                                <div className={`t-body mb-2 ${faded ? 'text-dim' : 'text-fg'}`}>{iss.title}</div>
+                                <div className="flex items-center gap-x-3 gap-y-1 flex-wrap t-meta">
+                                  {issueGlyph(iss) === 'blocked' ? (
+                                    <span title="Blocked by an unfinished issue" className="inline-flex items-center gap-1">
+                                      <Glyph kind="blocked" />
+                                      Blocked
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Glyph kind={issueGlyph(iss)} />
+                                      {iss.state_name}
                                     </span>
                                   )}
+                                  {iss.priority > 0 && <span>{prio.short}</span>}
+                                  {iss.labels.map((lb) => (
+                                    <span
+                                      key={lb.id}
+                                      className={`px-1.5 rounded text-fg ${focused ? 'bg-surface' : 'bg-raised group-hover:bg-surface'}`}
+                                    >
+                                      {lb.name}
+                                    </span>
+                                  ))}
+                                  {iss.sub_issue_count > 0 && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <GitBranch className="w-3 h-3" />
+                                      {iss.sub_issue_done_count}/{iss.sub_issue_count}
+                                    </span>
+                                  )}
+                                  {iss.comment_count > 0 && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <MessageSquare className="w-3 h-3" />
+                                      {iss.comment_count}
+                                    </span>
+                                  )}
+                                  <DueBadge issue={iss} />
+                                  {iss.assignee_name && <span className="ml-auto">{iss.assignee_name}</span>}
                                 </div>
                               </div>
                             );
@@ -1029,14 +1018,15 @@ export function App() {
             {(view === 'list' || view === 'backlog') && (
               <div className="flex-1 overflow-y-auto">
                 {filteredIssues.length === 0 ? (
-                  <div className="py-16 text-center text-xs text-zinc-400">
-                    No issues in this view. Press <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">C</kbd> to create one.
+                  <div className="py-16 text-center t-body text-muted">
+                    No issues in this view. Press <kbd className="px-1.5 rounded bg-raised text-fg">C</kbd> to create one.
                   </div>
                 ) : (
-                  <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
+                  <div className="divide-y divide-line bg-surface">
                     {filteredIssues.map((iss, idx) => {
                       const prio = getPriorityMeta(iss.priority);
                       const focused = idx === focusedIdx;
+                      const faded = isFaded(iss);
                       return (
                         <div
                           key={iss.id}
@@ -1044,36 +1034,37 @@ export function App() {
                             setFocusedIdx(idx);
                             setSelectedIssueRef(iss.identifier);
                           }}
-                          className={`flex items-center justify-between gap-4 px-6 py-2.5 text-xs cursor-pointer ${
-                            focused
-                              ? 'bg-indigo-600/8 dark:bg-indigo-500/10'
-                              : 'hover:bg-zinc-100/80 dark:hover:bg-zinc-900/60'
+                          className={`group flex items-center justify-between gap-4 px-6 py-2 t-table cursor-pointer ${
+                            focused ? 'bg-raised' : 'hover:bg-raised'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className={`w-12 shrink-0 text-[11px] ${prio.color}`}>{prio.short}</span>
-                            <span className="font-mono text-zinc-400 w-16 shrink-0">{iss.identifier}</span>
-                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: iss.state_color }} />
-                            <span className="font-medium text-zinc-800 dark:text-zinc-100 truncate">{iss.title}</span>
+                            <span className="w-14 shrink-0 text-muted">{prio.short}</span>
+                            <span className="w-16 shrink-0 text-muted">{iss.identifier}</span>
+                            <span className={`truncate ${faded ? 'text-dim' : 'text-fg'}`}>{iss.title}</span>
                             {iss.labels.map((lb) => (
                               <span
                                 key={lb.id}
-                                className="px-1.5 py-0.5 rounded text-[10px] text-white shrink-0"
-                                style={{ backgroundColor: lb.color }}
+                                className={`px-1.5 rounded t-meta text-fg shrink-0 ${focused ? 'bg-surface' : 'bg-raised group-hover:bg-surface'}`}
                               >
                                 {lb.name}
                               </span>
                             ))}
                           </div>
-                          <div className="flex items-center gap-3 shrink-0 text-zinc-400">
+                          <div className="flex items-center gap-4 shrink-0 text-muted">
                             <DueBadge issue={iss} />
-                            {iss.cycle_name && (
-                              <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[11px]">
-                                {iss.cycle_name}
+                            {iss.cycle_name && <span>{iss.cycle_name}</span>}
+                            <span className="w-24 text-right truncate">{iss.assignee_name || 'Unassigned'}</span>
+                            {issueGlyph(iss) === 'blocked' && (
+                              <span className="inline-flex items-center gap-1" title="Blocked by an unfinished issue">
+                                <Glyph kind="blocked" />
+                                Blocked
                               </span>
                             )}
-                            <span className="w-24 text-right truncate">{iss.assignee_name || 'Unassigned'}</span>
-                            <span className="w-24 text-right text-zinc-500">{iss.state_name}</span>
+                            <span className="w-28 inline-flex items-center justify-end gap-1">
+                              <Glyph kind={stateGlyph(iss.state_category, iss.state_name)} />
+                              <span className="truncate">{iss.state_name}</span>
+                            </span>
                           </div>
                         </div>
                       );

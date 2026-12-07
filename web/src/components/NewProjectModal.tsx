@@ -1,6 +1,7 @@
 import React from 'react';
+import { useEscape } from './useEscape';
 
-// The Create Project modal. Its drafts live in App, so Cancel keeps them.
+// The new project modal. Its drafts live in App, so Cancel keeps them.
 export function NewProjectModal({
   projKey,
   setProjKey,
@@ -20,61 +21,64 @@ export function NewProjectModal({
   handleCreateProject: (e: React.FormEvent) => void;
   setNewProjectOpen: (open: boolean) => void;
 }) {
+  useEscape(() => setNewProjectOpen(false));
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-      onClick={() => setNewProjectOpen(false)}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4" onClick={() => setNewProjectOpen(false)}>
       <form
         onSubmit={handleCreateProject}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-2xl space-y-4"
+        aria-labelledby="new-project-title"
+        className="w-full max-w-md rounded-lg bg-surface p-6 space-y-4"
       >
-        <h3 className="text-base font-semibold">Create Project</h3>
+        <h3 id="new-project-title" className="t-section">
+          New project
+        </h3>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Key Prefix (2–10 chars, e.g. DEV)</label>
+          <label htmlFor="project-key" className="block t-meta mb-1">
+            Key prefix (2–10 characters, e.g. DEV)
+          </label>
           <input
+            id="project-key"
             autoFocus
             required
             maxLength={10}
             value={projKey}
             onChange={(e) => setProjKey(e.target.value.toUpperCase())}
             placeholder="DEV"
-            className="w-full px-3 py-2 rounded-lg text-sm font-mono border border-zinc-300 dark:border-zinc-700 bg-transparent"
+            className="input w-full px-3 py-2 t-body"
           />
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Project Name</label>
+          <label htmlFor="project-name" className="block t-meta mb-1">
+            Project name
+          </label>
           <input
+            id="project-name"
             required
             value={projName}
             onChange={(e) => setProjName(e.target.value)}
             placeholder="Core Engineering"
-            className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent"
+            className="input w-full px-3 py-2 t-body"
           />
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Description (optional)</label>
+          <label htmlFor="project-desc" className="block t-meta mb-1">
+            Description (optional)
+          </label>
           <input
+            id="project-desc"
             value={projDesc}
             onChange={(e) => setProjDesc(e.target.value)}
             placeholder="Issues, bugs & sprints"
-            className="w-full px-3 py-2 rounded-lg text-sm border border-zinc-300 dark:border-zinc-700 bg-transparent"
+            className="input w-full px-3 py-2 t-body"
           />
         </div>
         <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => setNewProjectOpen(false)}
-            className="px-3 py-1.5 rounded-lg text-xs text-zinc-500 cursor-pointer"
-          >
+          <button type="button" onClick={() => setNewProjectOpen(false)} className="btn px-3 py-1.5 t-table cursor-pointer">
             Cancel
           </button>
-          <button
-            type="submit"
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
-          >
-            Create Project
+          <button type="submit" className="btn-primary px-4 py-1.5 t-table font-medium cursor-pointer">
+            Create project
           </button>
         </div>
       </form>

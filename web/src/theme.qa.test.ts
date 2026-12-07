@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // QA: the inline script in index.html must pick the same theme as the app
 // (loadTheme + isDark), or the page flashes one theme and then the other.
-// @ts-expect-error -- the app has no vite/client types; Vite and Vitest resolve ?raw.
 import html from '../index.html?raw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyTheme, isDark, loadTheme, saveTheme } from './theme';
@@ -123,9 +122,9 @@ describe('index.html inline theme script (QA)', () => {
     expect(html).toContain("localStorage.getItem('velo-theme')");
   });
 
-  it('the body has both light and dark colors', () => {
+  it('the body uses the theme tokens, which have light and dark values', () => {
     const body = html.match(/<body class="([^"]*)"/)![1].split(/\s+/);
-    expect(body).toEqual(expect.arrayContaining(['bg-zinc-50', 'dark:bg-zinc-950', 'text-zinc-900', 'dark:text-zinc-100']));
+    expect(body).toEqual(expect.arrayContaining(['bg-bg', 'text-fg']));
   });
 });
 
