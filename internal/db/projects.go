@@ -24,6 +24,14 @@ var validCycleStatuses = map[string]bool{"upcoming": true, "active": true, "comp
 const defaultLabelColor = "#6366f1"
 
 func (s *Store) CreateProject(key, name, description string) (*Project, error) {
+	return s.createProject(key, name, description, 0)
+}
+
+// createProject makes a project whose issue counter starts at seq, so the
+// first issue created in it the usual way gets seq+1. JSON import sets seq
+// past every number its bundle uses, in the same insert, so an issue someone
+// creates there meanwhile never takes one of those numbers.
+func (s *Store) createProject(key, name, description string, seq int) (*Project, error) {
 	key = strings.ToUpper(strings.TrimSpace(key))
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
@@ -45,12 +53,12 @@ func (s *Store) CreateProject(key, name, description string) (*Project, error) {
 		Key:         key,
 		Name:        name,
 		Description: description,
-		IssueSeq:    0,
+		IssueSeq:    seq,
 		CreatedAt:   nowUTC(),
 	}
 	_, err = tx.Exec(
-		`INSERT INTO projects (id, key, name, description, issue_seq, created_at) VALUES (?, ?, ?, ?, 0, ?)`,
-		p.ID, p.Key, p.Name, p.Description, p.CreatedAt,
+		`INSERT INTO projects (id, key, name, description, issue_seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Key, p.Name, p.Description, p.IssueSeq, p.CreatedAt,
 	)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {

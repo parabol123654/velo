@@ -112,12 +112,14 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 		return nil, err
 	}
 
-	var seq int
-	if err := tx.QueryRow(
-		`UPDATE projects SET issue_seq = issue_seq + 1 WHERE id = ? RETURNING issue_seq`,
-		proj.ID,
-	).Scan(&seq); err != nil {
-		return nil, err
+	seq := in.number
+	if seq == 0 {
+		if err := tx.QueryRow(
+			`UPDATE projects SET issue_seq = issue_seq + 1 WHERE id = ? RETURNING issue_seq`,
+			proj.ID,
+		).Scan(&seq); err != nil {
+			return nil, err
+		}
 	}
 
 	var pos float64

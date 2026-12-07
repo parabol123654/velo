@@ -190,6 +190,11 @@ type CreateIssueInput struct {
 	CycleID     string   `json:"cycle_id,omitempty"`
 	DueDate     string   `json:"due_date,omitempty"` // YYYY-MM-DD
 	LabelIDs    []string `json:"label_ids,omitempty"`
+
+	// number, when set, is the issue's number instead of the next one. Only
+	// JSON import sets it (it is not decoded from requests), after raising
+	// the project's counter past every number it will use.
+	number int
 }
 
 // SavedFilter is a named issue query (ParseIssueQuery syntax) of one user.
