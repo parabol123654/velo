@@ -26,8 +26,8 @@ func TestServerJSONMatchesTheRepo(t *testing.T) {
 			Source string `json:"source"`
 		} `json:"repository"`
 		Packages []struct {
-			RegistryType     string `json:"registryType"`
-			Identifier       string `json:"identifier"`
+			RegistryType     string                `json:"registryType"`
+			Identifier       string                `json:"identifier"`
 			Transport        struct{ Type string } `json:"transport"`
 			RuntimeArguments []struct {
 				Type, Name, Value string
