@@ -165,7 +165,8 @@ func TestRunFailureTimeoutAndNoRetry(t *testing.T) {
 func TestDryRunChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	e.issue(t, "Agent task", 0, "agent")
-	cfg := e.cfg([]string{"claude", "-p", "{prompt}"})
+	// A command that exists everywhere: the dry run checks it, as a real run does.
+	cfg := e.cfg([]string{os.Args[0], "-p", "{prompt}"})
 	cfg.DryRun = true
 	var log bytes.Buffer
 	if err := Run(context.Background(), e.api, cfg, &log); err != nil {
