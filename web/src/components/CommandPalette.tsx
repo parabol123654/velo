@@ -169,10 +169,15 @@ export function CommandPalette({
           <span className="t-meta shrink-0">Esc to close</span>
         </div>
 
+        {/* Always present, so a screen reader reads a search error when it
+            appears; the visible copy below is hidden from it, not read twice. */}
+        <div role="status" className="sr-only">
+          {showingIssues ? searchError : ''}
+        </div>
         <div className="max-h-80 overflow-y-auto p-2">
           {showingIssues ? (
             searchError ? (
-              <div className="py-6 px-4 flex items-center justify-center gap-2 t-table text-fg">
+              <div aria-hidden className="py-6 px-4 flex items-center justify-center gap-2 t-table text-fg">
                 <Glyph kind="stopped" />
                 <span>{searchError}</span>
               </div>
