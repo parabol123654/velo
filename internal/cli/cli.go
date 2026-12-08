@@ -128,6 +128,14 @@ func runServe(args []string) error {
 		return err
 	}
 
+	// One server per data directory: a second would split live updates and
+	// login throttling with the first.
+	lock, err := db.LockDataDir(*dataDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+
 	dbPath := filepath.Join(*dataDir, "velo.db")
 	st, err := db.Open(dbPath)
 	if err != nil {

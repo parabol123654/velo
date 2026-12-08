@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -72,6 +73,9 @@ func (s *Server) throttledByIP(w http.ResponseWriter, r *http.Request, failure e
 	return true, do()
 }
 
+// maxLoggedEmail is the longest email a failed login logs (RFC 5321's limit).
+const maxLoggedEmail = 254
+
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Email    string `json:"email"`
@@ -95,6 +99,15 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		defer func() { s.logins.settle(res, errors.Is(err, db.ErrUnauthorized)) }() // even on a panic
 		u, err = s.store.AuthenticatePassword(body.Email, body.Password)
 	}()
+	if errors.Is(err, db.ErrUnauthorized) {
+		// Never the password: the email and the client are enough to see an attack.
+		// At most the longest valid address, so one request cannot write megabytes.
+		email := body.Email
+		if len(email) > maxLoggedEmail {
+			email = email[:maxLoggedEmail] + "…"
+		}
+		log.Printf("login failed for %q from %s", email, s.client(r))
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

@@ -100,6 +100,54 @@ func (s *Server) Close() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	s.serve(rec, r)
+	// A refused request leaves a trace: method, path (quoted, so it cannot
+	// start a log line of its own; never the query, which can hold search
+	// text) and the client, never headers or the body.
+	switch rec.status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		path := r.URL.Path
+		if len(path) > maxLoggedPath {
+			path = path[:maxLoggedPath] + "…"
+		}
+		log.Printf("refused: %d %s %q from %s", rec.status, r.Method, path, s.client(r))
+	}
+}
+
+// maxLoggedPath is the longest path a refused request logs, so one request
+// cannot write a megabyte.
+const maxLoggedPath = 512
+
+// statusRecorder notes the status a handler answers with.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	if !w.wrote {
+		w.status, w.wrote = code, true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(b)
+}
+
+// Flush keeps live updates (SSE) streaming through the recorder.
+func (w *statusRecorder) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -268,7 +316,14 @@ func (s *Server) isHTTPS(r *http.Request) bool {
 
 func (s *Server) routes() {
 	// Health & Auth
+	// The health check queries the database, so a server whose database is
+	// gone or unreadable is not reported healthy.
 	s.mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.store.Ping(r.Context()); err != nil {
+			log.Printf("health check: %v", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "error", "error": "database unavailable"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 	})
 	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)
