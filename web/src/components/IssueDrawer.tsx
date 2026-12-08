@@ -47,6 +47,16 @@ export function IssueDrawer({
   const [activities, setActivities] = useState<Activity[]>([]);
   const [watching, setWatching] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
+  // When title editing ends, the input goes away and focus falls to the page:
+  // give it to the title button, so a keyboard user is not dropped at the top.
+  // Focus the user moved elsewhere while the title saved stays there.
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const wasEditingTitle = useRef(false);
+  useEffect(() => {
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (wasEditingTitle.current && !editingTitle && lost) titleButton.current?.focus();
+    wasEditingTitle.current = editingTitle;
+  }, [editingTitle]);
   const [titleDraft, setTitleDraft] = useState('');
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState('');
@@ -310,12 +320,16 @@ export function IssueDrawer({
                 </button>
               </div>
             ) : (
-              <h2
-                onClick={() => setEditingTitle(true)}
-                className="t-section cursor-pointer rounded hover:bg-raised flex items-center gap-2 group"
-              >
-                <span>{issue.title}</span>
-                <Edit2 aria-hidden="true" className="w-3.5 h-3.5 text-muted opacity-0 group-hover:opacity-100" />
+              <h2 className="t-section">
+                <button
+                  ref={titleButton}
+                  onClick={() => setEditingTitle(true)}
+                  aria-label={`Edit title: ${issue.title}`}
+                  className="w-full text-left cursor-pointer rounded hover:bg-raised flex items-center gap-2 group"
+                >
+                  <span>{issue.title}</span>
+                  <Edit2 aria-hidden="true" className="w-3.5 h-3.5 text-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+                </button>
               </h2>
             )}
           </div>

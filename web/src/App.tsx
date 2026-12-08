@@ -95,6 +95,11 @@ export function App() {
   const [selectedIssueRef, setSelectedIssueRef] = useState<string | null>(null);
   const [focusedIdx, setFocusedIdx] = useState<number>(0);
   const [moveError, setMoveError] = useState(''); // why the last board move was refused
+  const [moveNote, setMoveNote] = useState(''); // read out after a keyboard move
+  // The card a keyboard move is carrying: moving it to another column mounts it
+  // anew and focus falls to the body, so focus is put back on it. Any click or
+  // focus elsewhere ends that.
+  const refocusId = useRef<string | null>(null);
   const moveSeq = useRef(new Map<string, CardMove>()); // issue ID -> its drags in flight
   const [sseConnected, setSseConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
@@ -433,12 +438,35 @@ export function App() {
   );
 
   // A refused move belongs to the project it happened in.
-  useEffect(() => setMoveError(''), [activeKey]);
+  useEffect(() => {
+    setMoveError('');
+    setMoveNote('');
+  }, [activeKey]);
 
   // When a filter or an update leaves fewer issues, keep the highlight on one.
   useEffect(() => {
     setFocusedIdx((i) => Math.min(i, Math.max(0, navIssues.length - 1)));
   }, [navIssues.length]);
+
+  useEffect(() => {
+    const id = refocusId.current;
+    if (!id) return;
+    const el = document.querySelector<HTMLElement>(`[data-issue-id="${id}"]`);
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (el && lost) el.focus();
+  });
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as HTMLElement | null)?.dataset?.issueId !== refocusId.current) refocusId.current = null;
+    };
+    const onPointerDown = () => (refocusId.current = null);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, []);
 
   // Linear-style global keyboard shortcuts
   useEffect(() => {
@@ -475,12 +503,13 @@ export function App() {
         e.preventDefault();
         setNewIssueDefaultState('');
         setNewIssueOpen(true);
-      } else if (boardShown && e.key === 'j' && navIssues.length > 0) {
+      } else if (boardShown && (e.key === 'j' || e.key === 'k') && navIssues.length > 0) {
         e.preventDefault();
-        setFocusedIdx((i) => Math.min(navIssues.length - 1, i + 1));
-      } else if (boardShown && e.key === 'k' && navIssues.length > 0) {
-        e.preventDefault();
-        setFocusedIdx((i) => Math.max(0, i - 1));
+        const next = e.key === 'j' ? Math.min(navIssues.length - 1, focusedIdx + 1) : Math.max(0, focusedIdx - 1);
+        setFocusedIdx(next);
+        // Move real focus too, so the card shows the focus ring and a screen
+        // reader says which card it is.
+        document.querySelector<HTMLElement>(`[data-issue-id="${navIssues[next].id}"]`)?.focus();
       } else if (boardShown && e.key === 'Enter' && !onControl && navIssues[focusedIdx]) {
         e.preventDefault();
         setSelectedIssueRef(navIssues[focusedIdx].identifier);
@@ -585,9 +614,11 @@ export function App() {
 
   // Dropped on a card (targetIdent): it takes that card's place; on the column: last.
   // If the server refuses, the card goes back and the reason is shown.
+  // handleDropOnColumn moves a card and says whether the server took the move
+  // and no later move of the card replaced it.
   const handleDropOnColumn = async (issueIdent: string, targetStateId: string, targetIdent?: string) => {
     const before = issuesRef.current.find((it) => it.identifier === issueIdent);
-    if (!before) return; // not a card of this board
+    if (!before) return false; // not a card of this board
     const projectAtDrag = projectIdRef.current;
     setMoveError('');
     // Each drag of a card gets a number; only the latest drag's answer is
@@ -640,17 +671,18 @@ export function App() {
       const isLatest = latest();
       settled(placeOf(saved));
       if (isLatest) setIssues((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
+      return isLatest; // a later move of the card decides where it ends up
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const isLatest = latest();
       const base = moveSeq.current.get(before.id)?.base ?? placeOf(before);
       settled();
       // The user has switched project since: nothing to put back or say there.
-      if (projectIdRef.current !== projectAtDrag) return;
+      if (projectIdRef.current !== projectAtDrag) return false;
       if (!isLatest) {
         // A later drag decides where the card goes; still say this one failed.
         setMoveError(`An earlier move of ${before.identifier} (${before.title}) was refused: ${why}.`);
-        return;
+        return false;
       }
       // Put back only what the drag changed, and only if nothing newer (a
       // live update) replaced the card meanwhile.
@@ -660,6 +692,35 @@ export function App() {
         )
       );
       setMoveError(`Could not move ${before.identifier} (${before.title}): ${why}. It is back where it was.`);
+      return false;
+    }
+  };
+
+  // moveByKeyboard moves a card one column left (-1) or right (+1), to the
+  // bottom of that column, as a drop on the column does.
+  const moveByKeyboard = async (iss: Issue, step: -1 | 1) => {
+    const target = states[states.findIndex((st) => st.id === iss.state_id) + step];
+    if (!target) return;
+    refocusId.current = iss.id;
+    setMoveNote('');
+    const projectAtMove = projectIdRef.current;
+    const moved = await handleDropOnColumn(iss.identifier, target.id);
+    // Say nothing in another project the user has switched to meanwhile.
+    if (moved && projectIdRef.current === projectAtMove) setMoveNote(`${iss.identifier} moved to ${target.name}.`);
+  };
+
+  // cardKeys: Enter or Space on a focused card or row opens that issue (not
+  // the highlighted one, which a live update may have shifted); on the board,
+  // Shift+Left and Shift+Right move the card a column.
+  const cardKeys = (e: React.KeyboardEvent, iss: Issue, onBoard: boolean) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || selectedIssueRef) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation(); // the window's Enter shortcut would open the highlighted issue
+      setSelectedIssueRef(iss.identifier);
+    } else if (onBoard && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      void moveByKeyboard(iss, e.key === 'ArrowLeft' ? -1 : 1);
     }
   };
 
@@ -1009,6 +1070,10 @@ export function App() {
               </div>
             )}
 
+            <div aria-live="polite" className="sr-only">
+              {moveNote}
+            </div>
+
             {/* View Body */}
             {view === 'board' && (
               <div className="flex-1 overflow-x-auto p-6">
@@ -1047,7 +1112,7 @@ export function App() {
                           </button>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2">
+                        <div className="flex-1 overflow-y-auto px-2 pt-1 pb-2 space-y-2">
                           {colIssues.map((iss) => {
                             const prio = getPriorityMeta(iss.priority);
                             const faded = isFaded(iss);
@@ -1055,6 +1120,13 @@ export function App() {
                             return (
                               <div
                                 key={iss.id}
+                                data-issue-id={iss.id}
+                                role="button"
+                                tabIndex={0}
+                                aria-label={`${iss.identifier} ${iss.title}`}
+                                aria-keyshortcuts="Enter Space Shift+ArrowLeft Shift+ArrowRight"
+                                onFocus={() => setFocusedIdx(navIssues.findIndex((n) => n.id === iss.id))}
+                                onKeyDown={(e) => cardKeys(e, iss, true)}
                                 draggable
                                 onDragStart={(e) => {
                                   e.dataTransfer.setData(ISSUE_DRAG_TYPE, iss.identifier);
@@ -1138,6 +1210,12 @@ export function App() {
                       return (
                         <div
                           key={iss.id}
+                          data-issue-id={iss.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${iss.identifier} ${iss.title}`}
+                          onFocus={() => setFocusedIdx(idx)}
+                          onKeyDown={(e) => cardKeys(e, iss, false)}
                           onClick={() => {
                             setFocusedIdx(idx);
                             setSelectedIssueRef(iss.identifier);
