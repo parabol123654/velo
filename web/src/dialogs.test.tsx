@@ -4,7 +4,7 @@
 // them, Tab stays inside, and closing gives focus back to where it was.
 import { act, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import type { Issue } from './api';
@@ -267,6 +267,78 @@ describe('modal dialogs', () => {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
     expect(drawer.contains(document.activeElement)).toBe(true);
+  });
+});
+
+// The last part of Known gap 25: errors shown in the drawer and the palette
+// are announced, and the same error again is announced again.
+describe('error announcements', () => {
+  // Makes matching requests fail with `error`.
+  function refuse(match: (url: string, method: string) => boolean, status: number, error: string) {
+    const orig = (globalThis.fetch as unknown as { getMockImplementation: () => typeof fakeFetch }).getMockImplementation();
+    (globalThis.fetch as unknown as { mockImplementation: (f: typeof fakeFetch) => void }).mockImplementation((i, init) =>
+      match(String(i), init?.method ?? 'GET') ? Promise.resolve(json(status, { error })) : orig(i, init)
+    );
+  }
+
+  it('a refused link is announced as an alert, and again when it is refused again', async () => {
+    await renderBoard();
+    refuse((u, m) => m === 'POST' && u.includes('/links'), 400, 'validation error: cannot link an issue to itself');
+    await userEvent.click(card('Bravo'));
+    const drawer = await screen.findByRole('dialog', { name: /DEV-2/ });
+    const field = within(drawer).getByPlaceholderText('DEV-…');
+    await userEvent.type(field, 'DEV-2{Enter}');
+    const alert = await within(drawer).findByRole('alert');
+    expect(alert.textContent).toMatch(/cannot link an issue to itself/);
+    // The same error again: the alert goes away and comes back, so it is read again.
+    const first = alert;
+    await userEvent.click(within(drawer).getByRole('button', { name: /Link/ }));
+    await waitFor(() => expect(within(drawer).getByRole('alert')).not.toBe(first));
+    expect(within(drawer).getByRole('alert').textContent).toMatch(/cannot link an issue to itself/);
+  });
+
+  it('a link error is not carried over to the next issue opened', async () => {
+    await renderBoard();
+    refuse((u, m) => m === 'POST' && u.includes('/links'), 400, 'validation error: cannot link an issue to itself');
+    await userEvent.click(card('Bravo'));
+    let drawer = await screen.findByRole('dialog', { name: /DEV-2/ });
+    await userEvent.type(within(drawer).getByPlaceholderText('DEV-…'), 'DEV-2{Enter}');
+    await within(drawer).findByRole('alert');
+    act(() => drawer.focus());
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(card('Charlie'));
+    drawer = await screen.findByRole('dialog', { name: /DEV-3/ });
+    expect(within(drawer).queryByRole('alert')).toBeNull();
+    expect((within(drawer).getByPlaceholderText('DEV-…') as HTMLInputElement).value).toBe('');
+  });
+
+  it('a refused checklist tick is announced as an alert', async () => {
+    issues[1] = { ...issues[1], description: '- [ ] write docs' };
+    await renderBoard();
+    refuse((u, m) => m === 'POST' && u.includes('/checklist'), 409, 'conflict: the description changed');
+    await userEvent.click(card('Bravo'));
+    const drawer = await screen.findByRole('dialog', { name: /DEV-2/ });
+    await userEvent.click(await within(drawer).findByRole('checkbox'));
+    const alert = await within(drawer).findByRole('alert');
+    expect(alert.textContent).toMatch(/description changed/);
+    // Refused again: announced again.
+    await userEvent.click(await within(drawer).findByRole('checkbox'));
+    await waitFor(() => expect(within(drawer).getByRole('alert')).not.toBe(alert));
+    expect(within(drawer).getByRole('alert').textContent).toMatch(/description changed/);
+  });
+
+  it('a palette search error is announced in a status region that was there before', async () => {
+    await renderBoard();
+    refuse((u) => u.includes('/api/search'), 400, 'validation error: unknown filter "bad:"');
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = screen.getByRole('dialog', { name: 'Command palette' });
+    const status = within(palette).getByRole('status');
+    expect(status.textContent).toBe('');
+    await userEvent.type(within(palette).getByRole('textbox'), 'bad:x');
+    await waitFor(() => expect(status.textContent).toMatch(/unknown filter/));
+    await userEvent.clear(within(palette).getByRole('textbox'));
+    await waitFor(() => expect(status.textContent).toBe(''));
   });
 });
 

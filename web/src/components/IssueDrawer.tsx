@@ -79,6 +79,7 @@ export function IssueDrawer({
   const [checklistError, setChecklistError] = useState('');
   const openRef = useRef(issueRef); // the issue open now, for replies that arrive late
   openRef.current = issueRef;
+  const linkSeq = useRef(0); // the latest link request; an older reply is ignored
   const editingDescRef = useRef(editingDesc); // read by replies that arrive late
   editingDescRef.current = editingDesc;
   const [commentDraft, setCommentDraft] = useState('');
@@ -105,6 +106,8 @@ export function IssueDrawer({
     setDueDraft(null);
     dueSending.current = null;
     setChecklistError('');
+    setLinkError(''); // an alert: it would be read out again on the next issue
+    setLinkTarget('');
     void loadDetail(issueRef);
   }, [issueRef]);
 
@@ -173,10 +176,10 @@ export function IssueDrawer({
   // no longer open is ignored.
   const checkItem = async (target: ChecklistTarget) => {
     const ref = issueRef;
+    setChecklistError('');
     try {
       const updated = await api.checkItem(issue.identifier, target);
       if (openRef.current !== ref) return;
-      setChecklistError('');
       setIssue(updated);
       if (!editingDescRef.current) setDescDraft(updated.description); // keep what is being typed
       const d = await api.getIssueDetail(updated.identifier);
@@ -218,11 +221,19 @@ export function IssueDrawer({
   const handleLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!linkTarget.trim()) return;
+    const ref = issueRef;
+    const seq = ++linkSeq.current;
+    // A reply for an issue no longer open, or for a link request since
+    // replaced by a newer one, is ignored: its alert would be read out wrongly.
+    const current = () => openRef.current === ref && linkSeq.current === seq;
+    setLinkError('');
     try {
-      setIssue(await api.linkIssues(issue.identifier, linkKind, linkTarget.trim().toUpperCase()));
+      const updated = await api.linkIssues(issue.identifier, linkKind, linkTarget.trim().toUpperCase());
+      if (!current()) return;
+      setIssue(updated);
       setLinkTarget('');
-      setLinkError('');
     } catch (err) {
+      if (!current()) return;
       setLinkError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -461,7 +472,13 @@ export function IssueDrawer({
             <div className="flex items-center justify-between mb-2">
               <span className={sectionTitle}>Description</span>
               {!editingDesc && (
-                <button onClick={() => setEditingDesc(true)} className="btn px-2 py-1 t-table cursor-pointer">
+                <button
+                  onClick={() => {
+                    setChecklistError(''); // about the text being edited now; it would come back after Save
+                    setEditingDesc(true);
+                  }}
+                  className="btn px-2 py-1 t-table cursor-pointer"
+                >
                   Edit Markdown
                 </button>
               )}
@@ -737,9 +754,11 @@ export function IssueDrawer({
 }
 
 // ErrorLine says what went wrong, with the "stopped" glyph and no color.
+// ErrorLine is an alert, so a screen reader reads it when it appears. Clear
+// the error before a retry, so the same error again appears again.
 function ErrorLine({ text }: { text: string }) {
   return (
-    <p className="mt-2 flex items-center gap-1 t-meta text-fg">
+    <p role="alert" className="mt-2 flex items-center gap-1 t-meta text-fg">
       <Glyph kind="stopped" />
       {text}
     </p>
