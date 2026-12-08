@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 import { X, Download, Upload } from 'lucide-react';
 import { api, APIToken, Invite, Label, Project, tokenScopeLabel, unassignedNotice, User } from '../api';
@@ -20,7 +21,9 @@ export function SettingsModal({
   labels: Label[];
   onRefresh: () => void;
 }) {
-  useEscape(onClose, { enabled: open });
+  const dialog = useRef<HTMLDivElement>(null);
+  useEscape(onClose, { enabled: open, ref: dialog });
+  useDialog(dialog, open);
   const [tab, setTab] = useState<'mcp' | 'team' | 'data' | 'webhooks'>('mcp');
   const [tokens, setTokens] = useState<APIToken[]>([]);
   const [tokenName, setTokenName] = useState('Coding Agent MCP');
@@ -151,9 +154,12 @@ export function SettingsModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4" onClick={onClose}>
       <div
+        ref={dialog}
         role="dialog"
+        aria-modal="true"
         aria-label="Settings"
-        className="w-full max-w-2xl rounded-lg bg-surface overflow-hidden flex flex-col max-h-[85vh]"
+        tabIndex={-1}
+        className="w-full max-w-2xl rounded-lg bg-surface overflow-hidden flex flex-col max-h-[85vh] outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 px-6 py-3 border-b border-line">
