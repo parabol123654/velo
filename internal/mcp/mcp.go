@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/parabol123654/velo/internal/client"
@@ -226,6 +227,38 @@ func checkIntArgs(args map[string]any, keys ...string) error {
 	return nil
 }
 
+// checkKnownArgs refuses arguments the tool's input schema does not list, so
+// a misspelled name (status for state) is not dropped in silence.
+func checkKnownArgs(name string, args map[string]any) error {
+	var props map[string]any
+	for _, tool := range toolList() {
+		if tool["name"] == name {
+			props = tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		}
+	}
+	var unknown []string
+	for key := range args {
+		if _, ok := props[key]; !ok {
+			unknown = append(unknown, strconv.Quote(key))
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	valid := make([]string, 0, len(props))
+	for key := range props {
+		valid = append(valid, key)
+	}
+	slices.Sort(unknown)
+	slices.Sort(valid)
+	noun := "argument"
+	if len(unknown) > 1 {
+		noun = "arguments"
+	}
+	return fmt.Errorf("unknown %s %s for %s; valid arguments: %s",
+		noun, strings.Join(unknown, ", "), name, strings.Join(valid, ", "))
+}
+
 // checkUpdateIssueTypes refuses update_issue arguments of the wrong JSON type,
 // which strArg would turn into text ("42", "map[]") and strSliceArg would drop.
 func checkUpdateIssueTypes(args map[string]any) error {
@@ -289,6 +322,11 @@ func toPrettyJSON(v any) string {
 func dispatchTool(api *client.Client, name string, args map[string]any) (string, error) {
 	if _, ok := toolHints[name]; !ok {
 		return "", fmt.Errorf("%w: %s", errUnknownTool, name)
+	}
+	if name == "create_issue" || name == "update_issue" {
+		if err := checkKnownArgs(name, args); err != nil {
+			return "", err
+		}
 	}
 	if err := checkIntArgs(args, "priority", "limit", "index"); err != nil {
 		return "", err
@@ -684,7 +722,8 @@ func toolList() []map[string]any {
 					"due_date":    map[string]any{"type": "string", "description": "Optional due date, YYYY-MM-DD"},
 					"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Label names such as bug, feature; they must already exist in the project (create_label), otherwise the call fails"},
 				},
-				"required": []string{"project", "title"},
+				"required":             []string{"project", "title"},
+				"additionalProperties": false,
 			},
 		},
 		{
@@ -704,7 +743,8 @@ func toolList() []map[string]any {
 					"due_date":    map[string]any{"type": "string", "description": "Due date YYYY-MM-DD"},
 					"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Full list of label names (replaces current labels); each must already exist in the project"},
 				},
-				"required": []string{"ref"},
+				"required":             []string{"ref"},
+				"additionalProperties": false,
 			},
 		},
 		{
