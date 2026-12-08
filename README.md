@@ -10,7 +10,7 @@ A small, self-hosted issue tracker for individuals, small teams and their coding
 </picture>
 
 - Projects with `DEV-1` style keys, sub-issues, labels, priorities, due dates, cycles (sprints) and `blocks` links.
-- Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` open, `Esc` close the topmost dialog or panel. Theme: System, Light or Dark (sidebar footer), remembered per browser.
+- Board with drag and drop, list and backlog views, live updates. Shortcuts: `Ctrl/Cmd+K` search, `C` new issue, `J`/`K` move, `Enter` or `Space` open, `Shift+←`/`Shift+→` move a card to the next column, `Esc` close the topmost dialog or panel. Theme: System, Light or Dark (sidebar footer), remembered per browser.
 - One-line filters, saved per user: `assignee:me is:open label:bug priority:>=high login`, or `is:overdue` for issues past their due date. Full-text search ignores accents (`dang nhap` finds `đăng nhập`).
 - Markdown with pasted screenshots and clickable `- [ ]` checklists.
 - An Inbox: you watch issues you create, are assigned to or comment on (or press Watch), and hear live when someone else comments, changes the state or reassigns them. In-app only, no email.
