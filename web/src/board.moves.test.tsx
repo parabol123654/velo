@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Board moves and shortcuts (Known gaps 22 and 23): a failed move is undone
 // and reported, only cards can be dropped, and shortcuts ignore modified keys,
-// follow the order shown and stay off in the Inbox.
+// follow the order shown and stay off in the Inbox. Keyboard access to cards,
+// rows and the drawer title (part of Known gap 25) is at the end.
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -209,5 +210,149 @@ describe('board moves', () => {
     drag('Alpha', screen.getByRole('region', { name: 'Done column' }));
     await waitFor(() => expect(order('Done')).toEqual(['Alpha']));
     expect(patches().map((c) => c.url)).toEqual(['/api/issues/DEV-1']);
+  });
+});
+
+// Known gap 25, keyboard part: cards, list rows and the drawer title work
+// without a mouse, j/k move real focus, and a card moves between columns
+// with Shift+Left and Shift+Right.
+describe('keyboard access', () => {
+  const press = (key: string, opts: object = {}) => fireEvent.keyDown(document.activeElement ?? window, { key, ...opts });
+
+  it('cards are focusable buttons named by identifier and title', async () => {
+    await renderBoard();
+    const c = card('Bravo');
+    expect(c.getAttribute('role')).toBe('button');
+    expect(c.tabIndex).toBe(0);
+    expect(c.getAttribute('aria-label')).toMatch(/DEV-2.*Bravo/);
+  });
+
+  it('Enter and Space on a focused card open it', async () => {
+    await renderBoard();
+    act(() => card('Bravo').focus());
+    press('Enter');
+    await waitFor(() => expect(opened()).toEqual(['/api/issues/DEV-2']));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Bravo/ })).toBeNull());
+    act(() => card('Charlie').focus());
+    press(' ');
+    await waitFor(() => expect(opened()).toEqual(['/api/issues/DEV-2', '/api/issues/DEV-3']));
+  });
+
+  it('j and k move focus to the card, not only the highlight', async () => {
+    await renderBoard();
+    press('j');
+    await waitFor(() => expect(document.activeElement).toBe(card('Bravo')));
+    press('j');
+    await waitFor(() => expect(document.activeElement).toBe(card('Charlie')));
+    press('k');
+    await waitFor(() => expect(document.activeElement).toBe(card('Bravo')));
+  });
+
+  it('Shift+Right moves the focused card to the next column, keeps focus and says so', async () => {
+    await renderBoard();
+    act(() => card('Bravo').focus());
+    press('ArrowRight', { shiftKey: true });
+    await waitFor(() => expect(order('Done')).toEqual(['Bravo']));
+    expect(patches()).toHaveLength(1);
+    expect(patches()[0].body).toMatchObject({ state_id: 's2' });
+    await waitFor(() => expect(document.activeElement).toBe(card('Bravo')));
+    await waitFor(() => expect(screen.getByText('DEV-2 moved to Done.')).toBeTruthy());
+    press('ArrowLeft', { shiftKey: true });
+    await waitFor(() => expect(order('Todo')).toContain('Bravo'));
+  });
+
+  it('Shift+Left in the first column does nothing', async () => {
+    await renderBoard();
+    act(() => card('Alpha').focus());
+    press('ArrowLeft', { shiftKey: true });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(patches()).toEqual([]);
+  });
+
+  it('Enter on a card opens that card, whatever the highlight says', async () => {
+    await renderBoard();
+    // The highlight is on Alpha (index 0); Enter lands on Charlie's card.
+    fireEvent.keyDown(card('Charlie'), { key: 'Enter' });
+    await waitFor(() => expect(opened()).toEqual(['/api/issues/DEV-3']));
+  });
+
+  it('a refused keyboard move goes back, keeps focus on the card and says nothing moved', async () => {
+    await renderBoard();
+    const orig = (globalThis.fetch as unknown as { getMockImplementation: () => typeof fakeFetch }).getMockImplementation();
+    (globalThis.fetch as unknown as { mockImplementation: (f: typeof fakeFetch) => void }).mockImplementation((i, init) =>
+      init?.method === 'PATCH' ? Promise.resolve(json(403, { error: 'forbidden: read-only token' })) : orig(i, init)
+    );
+    act(() => card('Bravo').focus());
+    press('ArrowRight', { shiftKey: true });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/read-only token/);
+    await waitFor(() => expect(order('Todo')).toEqual(['Alpha', 'Bravo', 'Charlie']));
+    await waitFor(() => expect(document.activeElement).toBe(card('Bravo')));
+    expect(screen.queryByText(/moved to/)).toBeNull();
+  });
+
+  it('after a keyboard move, a click elsewhere is not undone by a later render', async () => {
+    await renderBoard();
+    act(() => card('Bravo').focus());
+    press('ArrowRight', { shiftKey: true });
+    await screen.findByText('DEV-2 moved to Done.');
+    await waitFor(() => expect(document.activeElement).toBe(card('Bravo')));
+    // A click on blank space moves focus to the body without a focusin.
+    fireEvent.pointerDown(document.body);
+    act(() => (document.activeElement as HTMLElement).blur());
+    // Any later render (here: another card's move) must leave focus alone.
+    drag('Alpha', screen.getByRole('region', { name: 'Done column' }));
+    await waitFor(() => expect(order('Done')).toContain('Alpha'));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('card keys do nothing while the drawer is open', async () => {
+    await renderBoard();
+    const bravo = card('Bravo'); // the drawer shows the title too
+    act(() => bravo.focus());
+    press(' ');
+    await waitFor(() => expect(opened()).toEqual(['/api/issues/DEV-2']));
+    fireEvent.keyDown(bravo, { key: 'ArrowRight', shiftKey: true });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(patches()).toEqual([]);
+  });
+
+  it('saving the title leaves focus alone if the user moved on while it saved', async () => {
+    await renderBoard();
+    let release: (() => void) | null = null;
+    const orig = (globalThis.fetch as unknown as { getMockImplementation: () => typeof fakeFetch }).getMockImplementation();
+    (globalThis.fetch as unknown as { mockImplementation: (f: typeof fakeFetch) => void }).mockImplementation((i, init) =>
+      init?.method === 'PATCH' ? new Promise<Response>((r) => (release = () => r(orig(i, init)))) : orig(i, init)
+    );
+    await userEvent.click(card('Alpha'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Alpha' }));
+    const input = await screen.findByDisplayValue('Alpha');
+    await userEvent.type(input, ' 2{Enter}');
+    await waitFor(() => expect(release).not.toBeNull()); // the PATCH is sent and held
+    const close = screen.getByRole('button', { name: 'Close' });
+    act(() => close.focus());
+    await act(async () => release!());
+    await waitFor(() => expect(screen.queryByDisplayValue('Alpha 2')).toBeNull());
+    expect(document.activeElement).toBe(close);
+  });
+
+  it('list rows are focusable and open with Enter', async () => {
+    await renderBoard();
+    await userEvent.click(screen.getByRole('button', { name: /^All issues$/ }));
+    const row = await screen.findByRole('button', { name: /DEV-3.*Charlie/ });
+    expect(row.tabIndex).toBe(0);
+    act(() => row.focus());
+    press('Enter');
+    await waitFor(() => expect(opened()).toEqual(['/api/issues/DEV-3']));
+  });
+
+  it('the drawer title is a button that starts editing', async () => {
+    await renderBoard();
+    await userEvent.click(card('Alpha'));
+    const edit = await screen.findByRole('button', { name: 'Edit title: Alpha' });
+    act(() => edit.focus());
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByDisplayValue('Alpha')).toBeTruthy();
   });
 });
