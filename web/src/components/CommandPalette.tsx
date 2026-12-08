@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search, Plus, LayoutGrid, List, Settings, SunMoon } from 'lucide-react';
 import { api, Issue } from '../api';
 import { Glyph, isFaded, issueGlyph } from './Glyph';
+import { useDialog } from './useDialog';
+import { useEscape } from './useEscape';
 
 export function CommandPalette({
   open,
@@ -20,6 +22,11 @@ export function CommandPalette({
   onToggleTheme: () => void;
   onOpenSettings: () => void;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialog(dialog, open);
+  // Escape anywhere in the palette (a result button too) closes it, not a
+  // dialog under it.
+  useEscape(onClose, { enabled: open, ref: dialog });
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Issue[]>([]);
   // A query syntax error from the server (e.g. an unknown filter key), shown instead of "no results".
@@ -116,7 +123,15 @@ export function CommandPalette({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-bg/70 p-4" onClick={onClose}>
-      <div className="w-full max-w-xl rounded-lg bg-surface overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        tabIndex={-1}
+        className="w-full max-w-xl rounded-lg bg-surface overflow-hidden outline-none"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-line">
           <Search className="w-4 h-4 text-muted shrink-0" aria-hidden />
           <input
@@ -154,10 +169,15 @@ export function CommandPalette({
           <span className="t-meta shrink-0">Esc to close</span>
         </div>
 
+        {/* Always present, so a screen reader reads a search error when it
+            appears; the visible copy below is hidden from it, not read twice. */}
+        <div role="status" className="sr-only">
+          {showingIssues ? searchError : ''}
+        </div>
         <div className="max-h-80 overflow-y-auto p-2">
           {showingIssues ? (
             searchError ? (
-              <div className="py-6 px-4 flex items-center justify-center gap-2 t-table text-fg">
+              <div aria-hidden className="py-6 px-4 flex items-center justify-center gap-2 t-table text-fg">
                 <Glyph kind="stopped" />
                 <span>{searchError}</span>
               </div>
