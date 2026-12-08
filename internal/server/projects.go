@@ -270,7 +270,7 @@ func (s *Server) handleImportProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	res, err := s.store.ImportProjectBundle(currentUser(r).ID, &bundle)
+	res, err := s.storeFor(r).ImportProjectBundle(currentUser(r).ID, &bundle)
 	if err != nil {
 		writeErr(w, err)
 		return
