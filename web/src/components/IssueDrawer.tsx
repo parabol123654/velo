@@ -24,6 +24,7 @@ import { useEscape } from './useEscape';
 
 export function IssueDrawer({
   issueRef,
+  projectId,
   states,
   labels,
   cycles,
@@ -34,6 +35,7 @@ export function IssueDrawer({
   lastEvent,
 }: {
   issueRef: string | null;
+  projectId: string; // the project whose states, labels and cycles are given
   states: WorkflowState[];
   labels: Label[];
   cycles: Cycle[];
@@ -90,6 +92,34 @@ export function IssueDrawer({
   const editingDescRef = useRef(editingDesc); // read by replies that arrive late
   editingDescRef.current = editingDesc;
   const [commentDraft, setCommentDraft] = useState('');
+  // An issue from another project (opened from the palette or a link) is shown
+  // with that project's states, labels and cycles, loaded here.
+  type Meta = { projectId: string; states: WorkflowState[]; labels: Label[]; cycles: Cycle[] };
+  const [other, setOther] = useState<Meta | null>(null);
+  const otherKey = issue && projectId && issue.project_id !== projectId ? issue.project_key : '';
+  // Loaded again for each issue opened, and when a project's states, labels
+  // or cycles change (as App does for the current project).
+  const [metaVersion, setMetaVersion] = useState(0);
+  const [metaError, setMetaError] = useState(''); // why they could not be loaded
+  const refreshSeq = useRef(0); // the latest live refresh; an older reply is ignored
+  useEffect(() => {
+    if (otherKey && lastEvent && /^(project|state|label|cycle)\./.test(lastEvent.type)) setMetaVersion((v) => v + 1);
+  }, [lastEvent]); // only a new event should trigger a reload
+  useEffect(() => {
+    if (!otherKey) return;
+    let current = true;
+    api.getProjectBundle(otherKey).then(
+      (b) => {
+        if (!current) return;
+        setOther({ projectId: b.project.id, states: b.states, labels: b.labels, cycles: b.cycles });
+        setMetaError('');
+      },
+      (err) => current && setMetaError(`Could not load ${otherKey}'s states and labels: ${err instanceof Error ? err.message : String(err)}`)
+    );
+    return () => {
+      current = false;
+    };
+  }, [otherKey, issueRef, metaVersion]);
 
   const loadDetail = async (ref: string) => {
     const open = openRef.current;
@@ -114,6 +144,7 @@ export function IssueDrawer({
     dueSending.current = null;
     setChecklistError('');
     setLinkError(''); // an alert: it would be read out again on the next issue
+    setMetaError('');
     setWriteError('');
     setLinkTarget('');
     void loadDetail(issueRef);
@@ -121,26 +152,41 @@ export function IssueDrawer({
 
   // Someone else changed this issue: refresh, but keep any text being edited here.
   useEffect(() => {
-    if (!lastEvent || !issue || !touchesIssue(lastEvent, issue.id)) return;
+    if (!lastEvent || !issue || !touchesIssue(lastEvent, issue)) return;
     // The drawer still shows the previous issue while the next one loads.
     if (issue.identifier.toLowerCase() !== (issueRef ?? '').toLowerCase()) return;
-    if (lastEvent.type === 'issue.deleted') {
+    if (lastEvent.type === 'issue.deleted' && (lastEvent.payload as { id: string }).id === issue.id) {
       onClose();
       return;
     }
     const open = openRef.current;
+    const seq = ++refreshSeq.current;
     void api.getIssueDetail(issue.identifier).then((d) => {
       if (openRef.current !== open) return; // another issue was opened meanwhile
+      if (refreshSeq.current !== seq) return; // a newer refresh is on its way or done
       setIssue(d.issue);
       setComments(d.comments);
       setActivities(d.activities);
       setWatching(d.watching ?? false);
       if (!editingTitle) setTitleDraft(d.issue.title);
       if (!editingDescRef.current) setDescDraft(d.issue.description);
-    });
+    }, () => {}); // a failed refresh keeps what is shown; the next event tries again
   }, [lastEvent]); // only a new event should trigger a refresh
 
   if (!issueRef || !issue) return null;
+
+  // Until another project's lists arrive, show only what the issue itself says.
+  const meta: Omit<Meta, 'projectId'> = !otherKey
+    ? { states, labels, cycles }
+    : other?.projectId === issue.project_id
+      ? other
+      : {
+          states: [
+            { id: issue.state_id, project_id: issue.project_id, name: issue.state_name, category: issue.state_category, color: issue.state_color, position: 0 },
+          ],
+          labels: issue.labels,
+          cycles: issue.cycle_id ? [{ id: issue.cycle_id, name: issue.cycle_name ?? '' } as Cycle] : [],
+        };
 
   // The draft stays in the field until the save is done, and stays there if
   // it fails, so the date typed is neither replaced by the old one meanwhile
@@ -355,9 +401,10 @@ export function IssueDrawer({
         </div>
 
         {/* Body */}
-        {writeError && (
+        {(writeError || metaError) && (
           <div className="px-6">
-            <ErrorLine text={writeError} />
+            {writeError && <ErrorLine text={writeError} />}
+            {metaError && <ErrorLine text={metaError} />}
           </div>
         )}
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
@@ -414,7 +461,7 @@ export function IssueDrawer({
                 onChange={(e) => void report(() => patchField({ state_id: e.target.value }))}
                 className={field}
               >
-                {states.map((s) => (
+                {meta.states.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
@@ -459,7 +506,7 @@ export function IssueDrawer({
               className={field}
             >
               <option value="">No cycle</option>
-              {cycles.map((c) => (
+              {meta.cycles.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -497,7 +544,7 @@ export function IssueDrawer({
           {/* Labels */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="t-meta mr-2">Labels</span>
-            {labels.map((lb) => {
+            {meta.labels.map((lb) => {
               const active = issue.labels.some((x) => x.id === lb.id);
               return (
                 <button

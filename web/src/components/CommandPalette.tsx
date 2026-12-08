@@ -51,20 +51,27 @@ export function CommandPalette({
       setSelectedIdx(0);
       return;
     }
+    // A reply to an earlier query, arriving after a newer one was typed, is dropped.
+    let current = true;
     const timer = setTimeout(() => {
       api
         .searchIssues(q)
         .then((res) => {
+          if (!current) return;
           setResults(res);
           setSearchError('');
           setSelectedIdx(0);
         })
         .catch((e: Error) => {
+          if (!current) return;
           setResults([]);
           setSearchError(e.message.replace(/^validation error: /, ''));
         });
     }, 80);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [query, open]);
 
   if (!open) return null;
