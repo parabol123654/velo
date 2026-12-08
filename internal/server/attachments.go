@@ -55,8 +55,10 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// A token may only attach to issues in its projects; check before writing the file.
-	if id := strings.TrimSpace(r.FormValue("issue_id")); id != "" {
-		iss, err := s.store.GetIssue(id)
+	// issue_id may be an id or an identifier (KEY-N); the row stores the id.
+	issueID := ""
+	if ref := strings.TrimSpace(r.FormValue("issue_id")); ref != "" {
+		iss, err := s.store.GetIssue(ref)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -65,6 +67,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 			writeErr(w, err)
 			return
 		}
+		issueID = iss.ID
 	}
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
@@ -102,7 +105,6 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		ct = "application/octet-stream"
 	}
 
-	issueID := strings.TrimSpace(r.FormValue("issue_id"))
 	att, err := s.store.CreateAttachment(currentUser(r).ID, issueID, cleanName, ct, storageName, written)
 	if err != nil {
 		_ = os.Remove(dstPath)
