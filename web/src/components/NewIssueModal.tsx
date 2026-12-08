@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 import { assignableUsers, Cycle, PRIORITIES, User } from '../api';
 import { MarkdownEditor } from './Markdown';
@@ -41,14 +42,20 @@ export function NewIssueModal({
   handleCreateIssue: (e: React.FormEvent) => Promise<void>;
   setNewIssueOpen: (open: boolean) => void;
 }) {
-  useEscape(() => setNewIssueOpen(false));
+  const dialog = useRef<HTMLFormElement>(null);
+  useEscape(() => setNewIssueOpen(false), { ref: dialog });
+  useDialog(dialog);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4" onClick={() => setNewIssueOpen(false)}>
       <form
         onSubmit={handleCreateIssue}
         onClick={(e) => e.stopPropagation()}
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="new-issue-title"
-        className="w-full max-w-xl rounded-lg bg-surface p-6 space-y-4"
+        className="w-full max-w-xl rounded-lg bg-surface p-6 space-y-4 outline-none"
       >
         <div className="flex items-baseline justify-between gap-4">
           <h3 id="new-issue-title" className="t-section">

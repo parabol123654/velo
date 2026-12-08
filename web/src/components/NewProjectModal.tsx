@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 
 // The new project modal. Its drafts live in App, so Cancel keeps them.
@@ -21,14 +22,20 @@ export function NewProjectModal({
   handleCreateProject: (e: React.FormEvent) => void;
   setNewProjectOpen: (open: boolean) => void;
 }) {
-  useEscape(() => setNewProjectOpen(false));
+  const dialog = useRef<HTMLFormElement>(null);
+  useEscape(() => setNewProjectOpen(false), { ref: dialog });
+  useDialog(dialog);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4" onClick={() => setNewProjectOpen(false)}>
       <form
         onSubmit={handleCreateProject}
         onClick={(e) => e.stopPropagation()}
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="new-project-title"
-        className="w-full max-w-md rounded-lg bg-surface p-6 space-y-4"
+        className="w-full max-w-md rounded-lg bg-surface p-6 space-y-4 outline-none"
       >
         <h3 id="new-project-title" className="t-section">
           New project

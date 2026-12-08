@@ -18,6 +18,7 @@ import { LiveEvent, touchesIssue } from '../live';
 import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
 import { isOverdue } from '../due';
 import { Glyph, stateGlyph } from './Glyph';
+import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 
 export function IssueDrawer({
@@ -41,8 +42,10 @@ export function IssueDrawer({
   currentUser: User;
   lastEvent: LiveEvent | null;
 }) {
-  useEscape(onClose, { ignoreFields: true, enabled: !!issueRef });
   const [issue, setIssue] = useState<Issue | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEscape(onClose, { ignoreFields: true, enabled: !!issueRef, ref: panel });
+  useDialog(panel, !!issueRef && !!issue);
   const [comments, setComments] = useState<Comment[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [watching, setWatching] = useState(false);
@@ -53,7 +56,9 @@ export function IssueDrawer({
   const titleButton = useRef<HTMLButtonElement>(null);
   const wasEditingTitle = useRef(false);
   useEffect(() => {
-    const lost = !document.activeElement || document.activeElement === document.body;
+    // The dialog may already have caught the dropped focus on its own frame.
+    const at = document.activeElement;
+    const lost = !at || at === document.body || at === panel.current;
     if (wasEditingTitle.current && !editingTitle && lost) titleButton.current?.focus();
     wasEditingTitle.current = editingTitle;
   }, [editingTitle]);
@@ -251,7 +256,12 @@ export function IssueDrawer({
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-bg/70" onClick={onClose}>
       <div
-        className="w-full max-w-3xl m-2 rounded-lg bg-surface flex flex-col overflow-hidden"
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${issue.identifier} ${issue.title}`}
+        tabIndex={-1}
+        className="w-full max-w-3xl m-2 rounded-lg bg-surface flex flex-col overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
