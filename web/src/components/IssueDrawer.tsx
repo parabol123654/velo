@@ -18,6 +18,7 @@ import { LiveEvent, touchesIssue } from '../live';
 import { MarkdownEditor, MarkdownView, type ChecklistTarget } from './Markdown';
 import { isOverdue } from '../due';
 import { Glyph, stateGlyph } from './Glyph';
+import { ErrorLine } from './ErrorLine';
 import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 
@@ -80,6 +81,12 @@ export function IssueDrawer({
   const openRef = useRef(issueRef); // the issue open now, for replies that arrive late
   openRef.current = issueRef;
   const linkSeq = useRef(0); // the latest link request; an older reply is ignored
+  // Why the last change made here was refused, shown as an alert at the top.
+  const [writeError, setWriteError] = useState('');
+  // A Save, Post, Add or Delete on its way: its button is disabled and a second
+  // press does nothing, so it is never sent twice.
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const editingDescRef = useRef(editingDesc); // read by replies that arrive late
   editingDescRef.current = editingDesc;
   const [commentDraft, setCommentDraft] = useState('');
@@ -107,6 +114,7 @@ export function IssueDrawer({
     dueSending.current = null;
     setChecklistError('');
     setLinkError(''); // an alert: it would be read out again on the next issue
+    setWriteError('');
     setLinkTarget('');
     void loadDetail(issueRef);
   }, [issueRef]);
@@ -147,14 +155,42 @@ export function IssueDrawer({
     if (dueSending.current === d) return; // Enter, then blur: already on its way
     const ref = openRef.current;
     dueSending.current = d;
+    setWriteError(''); // cleared first, so the same refusal again is announced again
     try {
       await patchField({ due_date: d });
-    } catch {
+    } catch (err) {
+      if (openRef.current === ref) setWriteError(err instanceof Error ? err.message : String(err));
       return;
     } finally {
       if (dueSending.current === d) dueSending.current = null;
     }
     if (openRef.current === ref) setDueDraft((cur) => (cur === d ? null : cur));
+  };
+
+  // report runs a change and shows why the server refused it, unless another
+  // issue was opened meanwhile. It says whether the change went through.
+  const report = async (send: () => Promise<unknown>) => {
+    const ref = openRef.current;
+    setWriteError('');
+    try {
+      await send();
+      return true;
+    } catch (err) {
+      if (openRef.current === ref) setWriteError(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  };
+  // submitOnce is report for a submit: one at a time.
+  const submitOnce = async (send: () => Promise<unknown>) => {
+    if (sendingRef.current) return false;
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      return await report(send);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   };
 
   // A reply for an issue that is no longer open is dropped: a blur-save of
@@ -196,26 +232,32 @@ export function IssueDrawer({
     const next = current.includes(labelId)
       ? current.filter((id) => id !== labelId)
       : [...current, labelId];
-    await patchField({ label_ids: next });
+    await report(() => patchField({ label_ids: next }));
   };
 
   const handleAddSubIssue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subTitle.trim()) return;
-    await api.createIssue({
-      project_ref: issue.project_key,
-      parent_ref: issue.identifier,
-      title: subTitle.trim(),
+    await submitOnce(async () => {
+      const ref = openRef.current;
+      await api.createIssue({
+        project_ref: issue.project_key,
+        parent_ref: issue.identifier,
+        title: subTitle.trim(),
+      });
+      if (openRef.current === ref) setSubTitle('');
+      await loadDetail(issue.identifier);
     });
-    setSubTitle('');
-    await loadDetail(issue.identifier);
   };
 
   const handleAddComment = async () => {
     if (!commentBody.trim()) return;
-    await api.addComment(issue.identifier, commentBody);
-    setCommentBody('');
-    await loadDetail(issue.identifier);
+    await submitOnce(async () => {
+      const ref = openRef.current;
+      await api.addComment(issue.identifier, commentBody);
+      if (openRef.current === ref) setCommentBody(''); // not a draft typed on the next issue
+      await loadDetail(issue.identifier);
+    });
   };
 
   const handleLink = async (e: React.FormEvent) => {
@@ -239,25 +281,30 @@ export function IssueDrawer({
   };
 
   const handleUnlink = async (target: string) => {
-    setIssue(await api.unlinkIssues(issue.identifier, target));
+    await report(async () => setIssue(await api.unlinkIssues(issue.identifier, target)));
   };
 
   const saveComment = async (id: string) => {
-    const updated = await api.updateComment(id, commentDraft);
-    setComments((prev) => prev.map((c) => (c.id === id ? updated : c)));
-    setEditingComment(null);
+    await submitOnce(async () => {
+      const updated = await api.updateComment(id, commentDraft);
+      setComments((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      setEditingComment(null);
+    });
   };
 
   const removeComment = async (id: string) => {
     if (!confirm('Delete this comment?')) return;
-    await api.deleteComment(id);
-    setComments((prev) => prev.filter((c) => c.id !== id));
+    await report(async () => {
+      await api.deleteComment(id);
+      setComments((prev) => prev.filter((c) => c.id !== id));
+    });
   };
 
   const handleDelete = async () => {
     if (!confirm(`Delete ${issue.identifier}?`)) return;
-    await api.deleteIssue(issue.identifier);
-    onClose();
+    const ref = openRef.current;
+    // A delete that goes through after another issue was opened must not close that one.
+    if ((await submitOnce(() => api.deleteIssue(issue.identifier))) && openRef.current === ref) onClose();
   };
 
   const field = 'input w-full px-2 py-1 t-table';
@@ -290,12 +337,7 @@ export function IssueDrawer({
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() =>
-                api.setWatching(issue.identifier, !watching).then(
-                  (r) => setWatching(r.watching),
-                  (e: Error) => window.alert(e.message)
-                )
-              }
+              onClick={() => void report(async () => setWatching((await api.setWatching(issue.identifier, !watching)).watching))}
               aria-label={watching ? 'Unwatch' : 'Watch'}
               title={watching ? 'Stop notifications about this issue' : 'Get notified of comments, state and assignee changes'}
               className="btn flex items-center gap-1 px-2 py-1 t-table text-muted cursor-pointer"
@@ -303,7 +345,7 @@ export function IssueDrawer({
               {watching ? <BellOff className="w-3.5 h-3.5" aria-hidden /> : <Bell className="w-3.5 h-3.5" aria-hidden />}
               {watching ? 'Unwatch' : 'Watch'}
             </button>
-            <button onClick={handleDelete} className="btn px-2 py-1 t-table cursor-pointer">
+            <button onClick={handleDelete} disabled={sending} className="btn px-2 py-1 t-table cursor-pointer disabled:cursor-default">
               Delete issue
             </button>
             <button onClick={onClose} aria-label="Close" title="Close" className="btn p-1 text-muted cursor-pointer">
@@ -313,6 +355,11 @@ export function IssueDrawer({
         </div>
 
         {/* Body */}
+        {writeError && (
+          <div className="px-6">
+            <ErrorLine text={writeError} />
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
           {/* Title */}
           <div>
@@ -325,7 +372,7 @@ export function IssueDrawer({
                   onChange={(e) => setTitleDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      void patchField({ title: titleDraft }).then(() => setEditingTitle(false));
+                      void submitOnce(() => patchField({ title: titleDraft })).then((ok) => ok && setEditingTitle(false));
                     } else if (e.key === 'Escape') {
                       setTitleDraft(issue.title);
                       setEditingTitle(false);
@@ -334,8 +381,9 @@ export function IssueDrawer({
                   className="input flex-1 px-2 py-1 t-section"
                 />
                 <button
-                  onClick={() => void patchField({ title: titleDraft }).then(() => setEditingTitle(false))}
-                  className="btn-primary px-3 py-2 t-table cursor-pointer"
+                  onClick={() => void submitOnce(() => patchField({ title: titleDraft })).then((ok) => ok && setEditingTitle(false))}
+                  disabled={sending}
+                  className="btn-primary px-3 py-2 t-table cursor-pointer disabled:cursor-default"
                 >
                   Save title
                 </button>
@@ -363,7 +411,7 @@ export function IssueDrawer({
               <select
                 aria-label="Status"
                 value={issue.state_id}
-                onChange={(e) => void patchField({ state_id: e.target.value })}
+                onChange={(e) => void report(() => patchField({ state_id: e.target.value }))}
                 className={field}
               >
                 {states.map((s) => (
@@ -378,7 +426,7 @@ export function IssueDrawer({
             <select
               aria-label="Priority"
               value={issue.priority}
-              onChange={(e) => void patchField({ priority: Number(e.target.value) })}
+              onChange={(e) => void report(() => patchField({ priority: Number(e.target.value) }))}
               className={field}
             >
               {PRIORITIES.map((p) => (
@@ -392,7 +440,7 @@ export function IssueDrawer({
             <select
               aria-label="Assignee"
               value={issue.assignee_id ?? ''}
-              onChange={(e) => void patchField({ assignee_id: e.target.value })}
+              onChange={(e) => void report(() => patchField({ assignee_id: e.target.value }))}
               className={field}
             >
               <option value="">Unassigned</option>
@@ -407,7 +455,7 @@ export function IssueDrawer({
             <select
               aria-label="Cycle"
               value={issue.cycle_id ?? ''}
-              onChange={(e) => void patchField({ cycle_id: e.target.value })}
+              onChange={(e) => void report(() => patchField({ cycle_id: e.target.value }))}
               className={field}
             >
               <option value="">No cycle</option>
@@ -491,7 +539,7 @@ export function IssueDrawer({
                   rows={7}
                   issueId={issue.id}
                   onSubmitShortcut={() => {
-                    void patchField({ description: descDraft }).then(() => setEditingDesc(false));
+                    void submitOnce(() => patchField({ description: descDraft })).then((ok) => ok && setEditingDesc(false));
                   }}
                 />
                 <div className="flex justify-end gap-2">
@@ -505,8 +553,11 @@ export function IssueDrawer({
                     Cancel
                   </button>
                   <button
-                    onClick={() => void patchField({ description: descDraft }).then(() => setEditingDesc(false))}
-                    className="btn-primary px-3 py-1 t-table cursor-pointer"
+                    onClick={() =>
+                      void submitOnce(() => patchField({ description: descDraft })).then((ok) => ok && setEditingDesc(false))
+                    }
+                    disabled={sending}
+                    className="btn-primary px-3 py-1 t-table cursor-pointer disabled:cursor-default"
                   >
                     Save description
                   </button>
@@ -561,7 +612,7 @@ export function IssueDrawer({
                 placeholder="Add a sub-issue..."
                 className="input flex-1 px-3 py-1 t-table"
               />
-              <button type="submit" className="btn flex items-center gap-1 px-2 py-1 t-table cursor-pointer">
+              <button type="submit" disabled={sending} className="btn flex items-center gap-1 px-2 py-1 t-table cursor-pointer disabled:cursor-default">
                 <Plus className="w-3.5 h-3.5" /> Add
               </button>
             </form>
@@ -713,8 +764,8 @@ export function IssueDrawer({
                         </button>
                         <button
                           onClick={() => void saveComment(cm.id)}
-                          disabled={!commentDraft.trim()}
-                          className="btn-primary px-3 py-1 t-table cursor-pointer"
+                          disabled={!commentDraft.trim() || sending}
+                          className="btn-primary px-3 py-1 t-table cursor-pointer disabled:cursor-default"
                         >
                           Save
                         </button>
@@ -739,8 +790,8 @@ export function IssueDrawer({
               <div className="flex justify-end">
                 <button
                   onClick={() => void handleAddComment()}
-                  disabled={!commentBody.trim()}
-                  className="btn-primary px-3 py-1 t-table cursor-pointer"
+                  disabled={!commentBody.trim() || sending}
+                  className="btn-primary px-3 py-1 t-table cursor-pointer disabled:cursor-default"
                 >
                   Post comment
                 </button>
@@ -750,18 +801,6 @@ export function IssueDrawer({
         </div>
       </div>
     </div>
-  );
-}
-
-// ErrorLine says what went wrong, with the "stopped" glyph and no color.
-// ErrorLine is an alert, so a screen reader reads it when it appears. Clear
-// the error before a retry, so the same error again appears again.
-function ErrorLine({ text }: { text: string }) {
-  return (
-    <p role="alert" className="mt-2 flex items-center gap-1 t-meta text-fg">
-      <Glyph kind="stopped" />
-      {text}
-    </p>
   );
 }
 

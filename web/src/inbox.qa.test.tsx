@@ -226,7 +226,8 @@ describe('Inbox QA', () => {
     render(<App />);
     await userEvent.click(await screen.findByText('Alpha'));
     await userEvent.click(await screen.findByRole('button', { name: 'Unwatch' }));
-    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('nope')));
+    // The refusal is shown in the drawer (an alert), not in a browser dialog.
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/nope/));
     expect(screen.getByRole('button', { name: 'Unwatch' })).toBeTruthy();
   });
 

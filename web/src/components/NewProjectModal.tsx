@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { ErrorLine } from './ErrorLine';
 import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 
@@ -11,6 +12,8 @@ export function NewProjectModal({
   projDesc,
   setProjDesc,
   handleCreateProject,
+  error,
+  busy,
   setNewProjectOpen,
 }: {
   projKey: string;
@@ -20,6 +23,8 @@ export function NewProjectModal({
   projDesc: string;
   setProjDesc: (v: string) => void;
   handleCreateProject: (e: React.FormEvent) => void;
+  error: string; // why the server refused the last try
+  busy: boolean; // a try is on its way
   setNewProjectOpen: (open: boolean) => void;
 }) {
   const dialog = useRef<HTMLFormElement>(null);
@@ -80,11 +85,12 @@ export function NewProjectModal({
             className="input w-full px-3 py-2 t-body"
           />
         </div>
+        {error && <ErrorLine text={error} />}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={() => setNewProjectOpen(false)} className="btn px-3 py-1.5 t-table cursor-pointer">
             Cancel
           </button>
-          <button type="submit" className="btn-primary px-4 py-1.5 t-table font-medium cursor-pointer">
+          <button type="submit" disabled={busy} className="btn-primary px-4 py-1.5 t-table font-medium cursor-pointer disabled:cursor-default">
             Create project
           </button>
         </div>
