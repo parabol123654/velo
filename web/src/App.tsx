@@ -95,6 +95,9 @@ export function App() {
   const [selectedIssueRef, setSelectedIssueRef] = useState<string | null>(null);
   const [focusedIdx, setFocusedIdx] = useState<number>(0);
   const [moveError, setMoveError] = useState(''); // why the last board move was refused
+  const [createError, setCreateError] = useState(''); // why New issue or New project was refused
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [moveNote, setMoveNote] = useState(''); // read out after a keyboard move
   // The card a keyboard move is carrying: moving it to another column mounts it
   // anew and focus falls to the body, so focus is put back on it. Any click or
@@ -437,6 +440,9 @@ export function App() {
     [view, states, filteredIssues]
   );
 
+  // A refusal belongs to the dialog it was shown in.
+  useEffect(() => setCreateError(''), [newIssueOpen, newProjectOpen]);
+
   // A refused move belongs to the project it happened in.
   useEffect(() => {
     setMoveError('');
@@ -580,29 +586,54 @@ export function App() {
     setView(v);
   };
 
+  // createOnce sends New issue or New project: one try at a time (a second
+  // click or Enter while one is on its way does nothing), and a refusal is
+  // shown in the dialog, which stays open with what was typed.
+  // Only the create request belongs in it: what runs after a create that went
+  // through must not be shown as a refusal.
+  const createOnce = async <T,>(send: () => Promise<T>): Promise<T | undefined> => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    setCreateError('');
+    try {
+      return await send();
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  };
+
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    const p = await api.createProject(projKey, projName, projDesc);
+    const p = await createOnce(() => api.createProject(projKey, projName, projDesc));
+    if (!p) return;
     setProjKey('');
     setProjName('');
     setProjDesc('');
     setNewProjectOpen(false);
-    await loadWorkspace(p.key);
+    // The project exists now; if this load fails, the reload on its SSE event shows it.
+    loadWorkspace(p.key).catch((err) => console.error(err));
   };
 
   const handleCreateIssue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeKey || !issTitle.trim()) return;
-    const created = await api.createIssue({
-      project_ref: activeKey,
-      title: issTitle.trim(),
-      description: issDesc,
-      state_id: newIssueDefaultState || undefined,
-      priority: issPrio,
-      assignee_id: issAssignee || undefined,
-      cycle_id: issCycle || filterCycle || undefined,
-      due_date: issDue || undefined,
-    });
+    const created = await createOnce(() =>
+      api.createIssue({
+        project_ref: activeKey,
+        title: issTitle.trim(),
+        description: issDesc,
+        state_id: newIssueDefaultState || undefined,
+        priority: issPrio,
+        assignee_id: issAssignee || undefined,
+        cycle_id: issCycle || filterCycle || undefined,
+        due_date: issDue || undefined,
+      })
+    );
+    if (!created) return;
     setIssTitle('');
     setIssDesc('');
     setIssPrio(0);
@@ -1289,6 +1320,8 @@ export function App() {
           projDesc={projDesc}
           setProjDesc={setProjDesc}
           handleCreateProject={handleCreateProject}
+          error={createError}
+          busy={creating}
           setNewProjectOpen={setNewProjectOpen}
         />
       )}
@@ -1312,6 +1345,8 @@ export function App() {
           issDue={issDue}
           setIssDue={setIssDue}
           handleCreateIssue={handleCreateIssue}
+          error={createError}
+          busy={creating}
           setNewIssueOpen={setNewIssueOpen}
         />
       )}

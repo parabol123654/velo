@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { ErrorLine } from './ErrorLine';
 import { useDialog } from './useDialog';
 import { useEscape } from './useEscape';
 import { assignableUsers, Cycle, PRIORITIES, User } from '../api';
@@ -22,6 +23,8 @@ export function NewIssueModal({
   issDue,
   setIssDue,
   handleCreateIssue,
+  error,
+  busy,
   setNewIssueOpen,
 }: {
   activeKey: string;
@@ -40,6 +43,8 @@ export function NewIssueModal({
   issDue: string;
   setIssDue: (v: string) => void;
   handleCreateIssue: (e: React.FormEvent) => Promise<void>;
+  error: string; // why the server refused the last try
+  busy: boolean; // a try is on its way
   setNewIssueOpen: (open: boolean) => void;
 }) {
   const dialog = useRef<HTMLFormElement>(null);
@@ -138,11 +143,12 @@ export function NewIssueModal({
             <button type="button" onClick={() => setNewIssueOpen(false)} className="btn px-3 py-1.5 t-table cursor-pointer">
               Cancel
             </button>
-            <button type="submit" className="btn-primary px-4 py-1.5 t-table font-medium cursor-pointer">
+            <button type="submit" disabled={busy} className="btn-primary px-4 py-1.5 t-table font-medium cursor-pointer disabled:cursor-default">
               Create issue
             </button>
           </div>
         </div>
+        {error && <ErrorLine text={error} />}
       </form>
     </div>
   );
