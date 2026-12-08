@@ -128,6 +128,8 @@ Places where the code falls short of this spec or of the rules in [CONTRIBUTING.
 
 Order for new work. The ideas #5, #8 and #7 had an agreed scope in a comment on each issue and are done: due dates (#5), the outgoing webhook (#8), and watchers with the in-app inbox (#7).
 
+- **Timeline (Gantt) view.** Jira's Timeline, Linear's and Plane's timelines show work as bars over time; Velo only has the board, list, backlog and cycles. Scope: a fourth view of the current project with a day/week scale; each issue that has dates is a bar from its start date to its due date (an issue with only a due date is a point), sub-issues sit under their parent, cycles are bands behind the bars, and the same filter as the board applies; dragging a bar's ends changes the dates through the HTTP API, so SSE updates other viewers. Needs a new optional `start_date` on issues (schema, API, CLI `--start`, MCP `start_date`, export/import), which must be approved before work starts. Not in scope: dependency arrows, critical path, resource load. Done when: the view, the field and keyboard access to the bars exist, with tests.
+
 Beyond those, pick from [GitHub Issues](https://github.com/parabol123654/velo/issues) and add it here first.
 
 ## Code map
