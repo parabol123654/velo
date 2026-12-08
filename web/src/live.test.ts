@@ -107,16 +107,35 @@ describe('applyEvent', () => {
 });
 
 describe('touchesIssue', () => {
+  const open = issue('1');
   it('matches changes to the issue, its sub-issues and its comments', () => {
-    expect(touchesIssue({ type: 'issue.updated', payload: issue('1') }, '1')).toBe(true);
-    expect(touchesIssue({ type: 'issue.created', payload: issue('2', { parent_id: '1' }) }, '1')).toBe(true);
-    expect(touchesIssue({ type: 'issue.deleted', payload: { id: '1' } }, '1')).toBe(true);
-    expect(touchesIssue({ type: 'comment.deleted', payload: { id: 'c', issue_id: '1' } }, '1')).toBe(true);
+    expect(touchesIssue({ type: 'issue.updated', payload: issue('1') }, open)).toBe(true);
+    expect(touchesIssue({ type: 'issue.created', payload: issue('2', { parent_id: '1' }) }, open)).toBe(true);
+    expect(touchesIssue({ type: 'issue.deleted', payload: { id: '1' } }, open)).toBe(true);
+    expect(touchesIssue({ type: 'comment.deleted', payload: { id: 'c', issue_id: '1' } }, open)).toBe(true);
   });
 
   it('ignores unrelated events', () => {
-    expect(touchesIssue({ type: 'issue.updated', payload: issue('2') }, '1')).toBe(false);
-    expect(touchesIssue({ type: 'comment.created', payload: { id: 'c', issue_id: '2' } }, '1')).toBe(false);
-    expect(touchesIssue({ type: 'project.updated', payload: {} }, '1')).toBe(false);
+    expect(touchesIssue({ type: 'issue.updated', payload: issue('2') }, open)).toBe(false);
+    expect(touchesIssue({ type: 'comment.created', payload: { id: 'c', issue_id: '2' } }, open)).toBe(false);
+    expect(touchesIssue({ type: 'project.updated', payload: {} }, open)).toBe(false);
+  });
+});
+
+describe('touchesIssue for related issues', () => {
+  const sub = { id: '2', identifier: 'DEV-2', title: '', state_id: '', state_name: '', state_category: '', state_color: '', priority: 0 };
+  const open = issue('1', { parent_id: '9', sub_issues: [sub], links: [{ kind: 'blocks', issue: { ...sub, id: '3' } }] });
+
+  it('matches its parent, a sub-issue that moved away or was deleted, and a linked issue', () => {
+    expect(touchesIssue({ type: 'issue.updated', payload: issue('9') }, open)).toBe(true);
+    expect(touchesIssue({ type: 'issue.updated', payload: issue('2', { parent_id: '7' }) }, open)).toBe(true);
+    expect(touchesIssue({ type: 'issue.deleted', payload: { id: '2' } }, open)).toBe(true);
+    expect(touchesIssue({ type: 'issue.updated', payload: issue('3') }, open)).toBe(true);
+    expect(touchesIssue({ type: 'issue.deleted', payload: { id: '3' } }, open)).toBe(true);
+  });
+
+  it('ignores other issues', () => {
+    expect(touchesIssue({ type: 'issue.updated', payload: issue('4') }, open)).toBe(false);
+    expect(touchesIssue({ type: 'issue.deleted', payload: { id: '4' } }, open)).toBe(false);
   });
 });

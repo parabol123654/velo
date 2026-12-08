@@ -1353,6 +1353,7 @@ export function App() {
 
       <IssueDrawer
         issueRef={selectedIssueRef}
+        projectId={states[0]?.project_id ?? ''} // the project the lists below belong to
         states={states}
         labels={labels}
         cycles={cycles}
