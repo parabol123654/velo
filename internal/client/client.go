@@ -152,6 +152,18 @@ func (c *Client) doRaw(method, path string, body io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
+// Whoami returns the user the token belongs to, or nil when the server does
+// not accept the token.
+func (c *Client) Whoami() (*db.User, error) {
+	var out struct {
+		User *db.User `json:"user"`
+	}
+	if err := c.do("GET", "/api/auth/status", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.User, nil
+}
+
 func (c *Client) ListProjects() ([]db.Project, error) {
 	var out []db.Project
 	return out, c.do("GET", "/api/projects", nil, &out)
