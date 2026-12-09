@@ -164,6 +164,75 @@ func (c *Client) Whoami() (*db.User, error) {
 	return out.User, nil
 }
 
+// Setup makes the first admin of a server that has no users yet, and
+// returns a session token for it (see CreateToken and Logout).
+func (c *Client) Setup(email, name, password string) (*db.User, string, error) {
+	return c.session("/api/auth/setup", map[string]string{"email": email, "name": name, "password": password})
+}
+
+// Login signs in with an email and password and returns a session token.
+func (c *Client) Login(email, password string) (*db.User, string, error) {
+	return c.session("/api/auth/login", map[string]string{"email": email, "password": password})
+}
+
+func (c *Client) session(path string, in map[string]string) (*db.User, string, error) {
+	var out struct {
+		User         *db.User `json:"user"`
+		SessionToken string   `json:"session_token"`
+	}
+	if err := c.do("POST", path, in, &out); err != nil {
+		return nil, "", err
+	}
+	if out.User == nil || out.SessionToken == "" {
+		return nil, "", fmt.Errorf("decode response: no user or session in the answer")
+	}
+	return out.User, out.SessionToken, nil
+}
+
+// CreateToken makes an API token with full access; the client must hold a
+// session token (API tokens cannot make tokens).
+// It returns the token and its ID (for DeleteToken).
+func (c *Client) CreateToken(name string) (token, id string, err error) {
+	var out struct {
+		Token string `json:"token"`
+		Meta  struct {
+			ID string `json:"id"`
+		} `json:"token_meta"`
+	}
+	if err := c.do("POST", "/api/tokens", map[string]string{"name": name}, &out); err != nil {
+		return "", "", err
+	}
+	if out.Token == "" || out.Meta.ID == "" {
+		return "", "", fmt.Errorf("decode response: no token in the answer")
+	}
+	return out.Token, out.Meta.ID, nil
+}
+
+// DeleteToken revokes one of the client's user's API tokens; like
+// CreateToken it needs a session.
+func (c *Client) DeleteToken(id string) error {
+	return c.do("DELETE", "/api/tokens/"+url.PathEscape(id), nil, nil)
+}
+
+// Logout ends the client's session. The server reads the session from its
+// cookie here, as a browser sends it.
+func (c *Client) Logout() error {
+	req, err := http.NewRequest("POST", c.baseURL+"/api/auth/logout", nil)
+	if err != nil {
+		return err
+	}
+	req.AddCookie(&http.Cookie{Name: "velo_session", Value: c.token})
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return &APIError{Status: resp.StatusCode, Message: "logout failed"}
+	}
+	return nil
+}
+
 func (c *Client) ListProjects() ([]db.Project, error) {
 	var out []db.Project
 	return out, c.do("GET", "/api/projects", nil, &out)

@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -26,8 +28,8 @@ import (
 )
 
 func Run(args []string) error {
-	if len(args) > 0 && args[0] == "login" {
-		return run(args) // its errors already say how to log in
+	if len(args) > 0 && (args[0] == "login" || args[0] == "setup") {
+		return run(args) // their errors already say how to log in
 	}
 	return withHints(run(args))
 }
@@ -41,6 +43,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "serve":
 		return runServe(args[1:])
+	case "setup":
+		return runSetup(args[1:])
 	case "login":
 		return runLogin(args[1:])
 	case "project", "projects":
@@ -86,7 +90,10 @@ Usage:
   velo serve [--addr :8080] [--data ./data]     Start Web UI, REST API & SSE server
              [--github-secret ...]              Enable GitHub webhook at /api/webhooks/github
              [--trust-proxy]                    Behind a reverse proxy (HTTPS cookie, client IPs)
+  velo setup --email <E> --name <N> [--url ...] Make a new server's first admin and an API token, without a browser
+                                                (password from VELO_PASSWORD or --password-stdin)
   velo login --token <velo_...> [--url ...]     Save API token & server URL to ~/.config/velo/config.json
+  velo login --email <E> [--url ...]            Sign in with a password and save a new API token
   velo project list                             List projects
   velo project create <KEY> <NAME> [--desc ...] Create a new project
   velo project show <KEY>                       Show states, labels and cycles
@@ -218,11 +225,29 @@ func runLogin(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	u := fs.String("url", "http://127.0.0.1:8080", "Velo server URL")
 	tok := fs.String("token", "", "Personal API token (velo_...)")
-	if err := fs.Parse(args); err != nil {
+	email := fs.String("email", "", "Sign in with this email and make a token (password from VELO_PASSWORD or --password-stdin)")
+	pwStdin := fs.Bool("password-stdin", false, "Read the password from the first line of stdin (pipe it in: typed text is not hidden)")
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if strings.TrimSpace(*tok) == "" {
-		return fmt.Errorf("--token is required (generate one in Web UI -> Settings -> API & MCP)")
+	switch {
+	case strings.TrimSpace(*email) != "" && strings.TrimSpace(*tok) != "":
+		return fmt.Errorf("give --token or --email, not both")
+	case strings.TrimSpace(*email) != "":
+		pw, err := readPassword(*pwStdin)
+		if err != nil {
+			return err
+		}
+		c := client.New(strings.TrimSpace(*u), "")
+		who, session, err := c.Login(strings.TrimSpace(*email), pw)
+		if err != nil {
+			return reachErr(*u, err)
+		}
+		return saveNewToken(strings.TrimSpace(*u), session, func(path string) {
+			fmt.Printf("Logged in to %s as %s <%s> with a new API token; saved to %s\n", strings.TrimSpace(*u), who.Name, who.Email, path)
+		})
+	case strings.TrimSpace(*tok) == "":
+		return fmt.Errorf("give --token <velo_...> (make one in the web UI under Settings → API & MCP) or --email to sign in with a password")
 	}
 	cfg := client.Config{URL: strings.TrimSpace(*u), Token: strings.TrimSpace(*tok)}
 	// Check the token before saving it, so a typo is caught now rather than
@@ -243,6 +268,97 @@ func runLogin(args []string) error {
 		return err
 	}
 	fmt.Printf("Logged in to %s as %s <%s>; saved to %s\n", cfg.URL, who.Name, who.Email, client.ConfigPath())
+	return nil
+}
+
+// runSetup makes the first admin of a new server and an API token for it,
+// without a browser, and saves the token as velo login does.
+func runSetup(args []string) error {
+	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	u := fs.String("url", "http://127.0.0.1:8080", "Velo server URL")
+	email := fs.String("email", "", "The admin's email")
+	name := fs.String("name", "", "The admin's name")
+	pwStdin := fs.Bool("password-stdin", false, "Read the password from the first line of stdin (pipe it in: typed text is not hidden)")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*email) == "" || strings.TrimSpace(*name) == "" {
+		return fmt.Errorf("usage: velo setup --url <URL> --email <EMAIL> --name <NAME> (password from VELO_PASSWORD or --password-stdin)")
+	}
+	pw, err := readPassword(*pwStdin)
+	if err != nil {
+		return err
+	}
+	url := strings.TrimSpace(*u)
+	who, session, err := client.New(url, "").Setup(strings.TrimSpace(*email), strings.TrimSpace(*name), pw)
+	var ae *client.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+		return fmt.Errorf("the server at %s already has its admin; get a token with: velo login --url %s --email <EMAIL>", url, url)
+	}
+	if err != nil {
+		return reachErr(url, err)
+	}
+	return saveNewToken(url, session, func(path string) {
+		fmt.Printf("Set up %s: admin %s <%s>, with an API token saved to %s\n", url, who.Name, who.Email, path)
+	})
+}
+
+// readPassword takes the password from the first line of stdin, or from
+// VELO_PASSWORD; never from a flag, which shell history and ps keep.
+func readPassword(fromStdin bool) (string, error) {
+	var pw string
+	if fromStdin {
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		pw = strings.TrimRight(line, "\r\n")
+	} else {
+		pw = strings.TrimRight(os.Getenv("VELO_PASSWORD"), "\r\n") // as from a file
+	}
+	if pw == "" {
+		return "", fmt.Errorf("no password: set VELO_PASSWORD, or pipe it in with --password-stdin (a flag would leave it in shell history)")
+	}
+	return pw, nil
+}
+
+// reachErr says whether the server could not be reached or refused.
+func reachErr(url string, err error) error {
+	var ae *client.APIError
+	if errors.As(err, &ae) {
+		return fmt.Errorf("the server at %s refused: %w", url, err)
+	}
+	if strings.HasPrefix(err.Error(), "decode response") {
+		return fmt.Errorf("the server at %s did not answer as velo serve does (%v): is --url its address?", url, err)
+	}
+	return fmt.Errorf("could not reach %s: %w (is velo serve running there? give its address with --url)", url, err)
+}
+
+// saveNewToken makes an API token with the session, ends the session, and
+// saves the token; done prints what happened, given the config path.
+func saveNewToken(url, session string, done func(path string)) error {
+	sc := client.New(url, session)
+	defer func() {
+		if err := sc.Logout(); err != nil {
+			fmt.Fprintf(os.Stderr, "could not end the sign-in session used to make the token (%v); it expires by itself in 30 days\n", err)
+		}
+	}()
+	name := "velo CLI"
+	if host, err := os.Hostname(); err == nil && host != "" {
+		name += " on " + host // so tokens from several machines tell apart in Settings
+	}
+	tok, id, err := sc.CreateToken(name)
+	if err != nil {
+		return reachErr(url, err)
+	}
+	if err := client.SaveConfig(client.Config{URL: url, Token: tok}); err != nil {
+		// Nobody would have the token's value: take it back.
+		if derr := sc.DeleteToken(id); derr != nil {
+			return fmt.Errorf("%w (and the unsaved token %q could not be revoked: delete it under Settings → API & MCP)", err, name)
+		}
+		return err
+	}
+	done(client.ConfigPath())
 	return nil
 }
 
