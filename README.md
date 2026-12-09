@@ -41,6 +41,8 @@ git clone https://github.com/parabol123654/velo.git && cd velo
 make build && ./velo serve --data ./data
 ```
 
+To look around first, `make demo` builds Velo and runs it on http://127.0.0.1:8080 with a sample project ([demo/demo.json](./demo/demo.json)); sign in as `demo@velo.local` with `demo-velo`. Its data lives in a temporary directory that Ctrl-C deletes, and it leaves your own `velo login` config alone. Another address: `make demo VELO_DEMO_ADDR=127.0.0.1:9090`; keep it on localhost, since the password is the one printed here.
+
 With Docker (`linux/amd64` and `linux/arm64` images from v0.4.0 on; `latest` is the newest full release):
 
 ```bash
