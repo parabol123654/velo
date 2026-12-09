@@ -16,7 +16,7 @@ import (
 func withHints(err error) error {
 	var ae *client.APIError
 	if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
-		return fmt.Errorf("%w\nThe server did not accept the token. Log in with: velo login --url <URL> --token <velo_...> (make a token in the web UI under Settings → API & MCP), or set VELO_TOKEN", err)
+		return fmt.Errorf("%w\nThe server did not accept the token. Log in with: velo login --url <URL> --token <velo_...> (make a token in the web UI under Settings → API & MCP) or --email <EMAIL> (password from VELO_PASSWORD), or set VELO_TOKEN", err)
 	}
 	return err
 }

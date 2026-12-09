@@ -50,16 +50,22 @@ docker run -d -p 8080:8080 -v velo-data:/data ghcr.io/parabol123654/velo:latest
 
 The image runs Velo as a user that is not root (`velo`, uid 10001), which owns the named volume `velo-data`. To keep the data in a directory instead, create it first and run as yourself: `mkdir -p data` and add `--user "$(id -u):$(id -g)" -v "$(pwd)/data:/data"` in place of `-v velo-data:/data`; in a root shell, run `chown 10001:10001 data` and leave out `--user`, or Velo runs as root again. A data directory Velo cannot write stops it with "this user cannot write the data directory". Docker made the directory as root because it did not exist: create it first, or chown it. Data made by an older image also belongs to root: give it to the new owner once, with `sudo chown -R "$(id -u):$(id -g)" data` for a directory, or `docker run --rm --user 0 -v velo-data:/data --entrypoint chown ghcr.io/parabol123654/velo:latest -R 10001:10001 /data` for a named volume. With `--user`, the container has no home directory for `velo login`: pass `-e HOME=/tmp` to `docker exec`, or give `--url` and `--token` to each command.
 
-Open http://localhost:8080 and create the admin account. Data lives in `velo.db` and `uploads/` in the data directory (`/data` in the container); one server at a time can use a data directory. `/api/health` answers 200 only when the database can be read. Refused requests and failed logins are logged to stderr, without passwords or tokens. `--trust-proxy` and `--github-secret` can also be set with `VELO_TRUST_PROXY=1` and `VELO_GITHUB_WEBHOOK_SECRET`, which is handy in Docker.
+Open http://localhost:8080 and create the admin account, or, without a browser (a server, CI, a script):
 
-**Behind a reverse proxy** that terminates HTTPS, add `--trust-proxy`: the session cookie becomes `Secure` and failed logins are counted per client. The proxy must set `X-Forwarded-Proto` and `X-Forwarded-For` (Caddy does; in nginx, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Leave it off when clients reach Velo directly, since anyone can send these headers. Details: [SPEC.md](./SPEC.md#accounts-and-access).
+```bash
+VELO_PASSWORD='a long password' ./velo setup --url http://127.0.0.1:8080 --email you@example.com --name "Your Name"
+```
+
+It makes the first admin and an API token, and saves the token for the CLI and MCP as `velo login` does; `--password-stdin` reads the password from stdin instead. Data lives in `velo.db` and `uploads/` in the data directory (`/data` in the container); one server at a time can use a data directory. `/api/health` answers 200 only when the database can be read. Refused requests and failed logins are logged to stderr, without passwords or tokens. `--trust-proxy` and `--github-secret` can also be set with `VELO_TRUST_PROXY=1` and `VELO_GITHUB_WEBHOOK_SECRET`, which is handy in Docker.
+
+**Behind a reverse proxy** that terminates HTTPS, add `--trust-proxy`: the session cookie becomes `Secure` and failed logins are counted per client. The proxy must set `X-Forwarded-Proto` and `X-Forwarded-For` (Caddy does; in nginx, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Leave it off when clients reach Velo directly, since anyone can send these headers. nginx also refuses request bodies over 1 MB by default, which breaks uploads (up to 20 MB) and imports (up to 32 MB): add `client_max_body_size 32m;`. Details: [SPEC.md](./SPEC.md#accounts-and-access).
 
 ## CLI
 
-Create an API token in Settings, then:
+Create an API token in Settings, or sign in with your password (from `VELO_PASSWORD` or `--password-stdin`), then:
 
 ```bash
-./velo login --url http://127.0.0.1:8080 --token velo_xxx
+./velo login --url http://127.0.0.1:8080 --token velo_xxx   # or: --email you@example.com
 ./velo project create DEV "Core Platform"
 ./velo issue create --project DEV --title "Fix login redirect" --priority 3 --label bug
 ./velo issue update DEV-1 --state "In Progress" --assignee me --due 2026-12-31
@@ -122,13 +128,13 @@ From the release image instead of a binary (the server address as the container 
 
 A typical loop: `next_issue` → `claim_issue` → work → `check_item` per acceptance criterion → `add_comment` → `update_issue` to In Review. The `work_on_issue` prompt walks an agent through it. Tools, resources and prompts: [SPEC.md](./SPEC.md#integrations).
 
-**Agent runner.** `velo agent` runs a coding agent on your machine for each issue labeled `agent`:
+**Agent runner.** `velo agent` runs a coding agent on your machine for each issue labeled `agent`. New projects have no such label: create it first with `./velo label create --project DEV agent`, or pass `--label` with one you have (`--label ""` takes any issue).
 
 ```bash
 VELO_URL=http://127.0.0.1:8080 VELO_TOKEN=velo_xxx ./velo agent --cmd 'claude -p {prompt}' --dir ~/code/myrepo
 ```
 
-It claims the issue, runs the command (without a shell; `{prompt}` and `{issue}` are filled in, or the prompt goes to stdin) and comments the exit code and the end of the output. The command gets `VELO_URL`, `VELO_TOKEN` and `VELO_ISSUE`, so an agent with the MCP server can tick checklist items and move the issue itself. One issue at a time; a failed run stays assigned and is not retried. A command that cannot start, settings that cannot work, or a refused token stop the runner with an error, and an issue it had just claimed is given back. Flags: `--label`, `--project`, `--timeout` (1h), `--once`, `--dry-run`.
+It claims the issue, runs the command (without a shell; `{prompt}` and `{issue}` are filled in, or the prompt goes to stdin) and comments the exit code and the end of the output. The command gets `VELO_URL`, `VELO_TOKEN` and `VELO_ISSUE`, so an agent with the MCP server can tick checklist items and move the issue itself. One issue at a time; a failed run stays assigned and is not retried. A command that cannot start, settings that cannot work, or a refused token stop the runner with an error, and an issue it had just claimed is given back. It wakes on live events and also checks every `--poll` (1m), in case it missed one. Flags: `--label`, `--project`, `--timeout` (1h), `--poll` (1m), `--once`, `--dry-run`.
 
 ## GitHub webhook
 
