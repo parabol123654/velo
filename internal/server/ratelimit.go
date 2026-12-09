@@ -148,6 +148,12 @@ func (s *Server) loginKey(r *http.Request) string {
 	return "ip:" + ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
+// client names the client in a log line: its address as login throttling
+// counts it (an IPv6 client by its /64).
+func (s *Server) client(r *http.Request) string {
+	return strings.TrimPrefix(s.loginKey(r), "ip:")
+}
+
 // parseForwardedIP reads one X-Forwarded-For entry: a bare IP, or one with a
 // port ("1.2.3.4:5678", "[2001:db8::1]:443") as some proxies send, or an IPv6
 // zone. It returns nil when the entry is not an address.

@@ -41,6 +41,10 @@ var (
 
 type Store struct {
 	db *sql.DB
+	// path and file are the database file as opened, for Ping: an open
+	// connection keeps reading a file removed or replaced under it.
+	path string
+	file os.FileInfo
 	// via names the API token behind the current writes ("" for browser
 	// sessions); recorded on comments and activities. Set with Via.
 	via string
@@ -102,6 +106,13 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("open sqlite: %s is not writable: %w", dbPath, err)
+	}
+	s.path = dbPath
+	// From a handle, so on Windows the file's identity is read now, not at
+	// the first Ping.
+	if f, err := os.Open(dbPath); err == nil {
+		s.file, _ = f.Stat()
+		_ = f.Close()
 	}
 	return s, nil
 }
