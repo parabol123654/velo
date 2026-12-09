@@ -66,6 +66,7 @@ Create an API token in Settings, then:
 ./velo issue comment DEV-1 "Reproduced locally."
 ./velo search 'assignee:me is:open priority:>=high login'
 ./velo inbox            # your unread notifications; --all for read ones too
+./velo issue next --project DEV --json   # --json prints the API's answer, for scripts and agents
 ```
 
 Run `./velo` with no arguments for every command. `VELO_URL` and `VELO_TOKEN` override the saved config.

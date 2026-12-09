@@ -121,6 +121,9 @@ Usage:
   velo import linear <EXPORT.csv> --project KEY Import a Linear CSV export [--map-user NAME=EMAIL]
   velo import file <BATCH.json> --project KEY   Import issues in the API's batch format [--dry-run]; reruns skip what exists
   velo version                                  Print version
+
+  Add --json to project list/show, issue list/show/create/update/next/claim/check/comment,
+  search, user list or inbox to print the API's answer as JSON (for scripts and agents).
 `)
 }
 
@@ -258,7 +261,7 @@ func runProject(args []string) error {
 		if len(args) > 0 && args[0] == "list" {
 			subArgs = args[1:]
 		}
-		if err := fs.Parse(subArgs); err != nil {
+		if err := parseFlags(fs, subArgs); err != nil {
 			return err
 		}
 		projects, err := newAPIClient(*u, *tok).ListProjects()
@@ -319,7 +322,7 @@ func runProject(args []string) error {
 		asJSON := fs.Bool("json", false, "Output raw JSON")
 		u := fs.String("url", "", "Velo server URL")
 		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
+		if err := parseFlags(fs, args[2:]); err != nil {
 			return err
 		}
 		b, err := newAPIClient(*u, *tok).GetProject(args[1])
@@ -358,7 +361,7 @@ func runProject(args []string) error {
 		format := fs.String("format", "markdown", "markdown or json")
 		u := fs.String("url", "", "Velo server URL")
 		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
+		if err := parseFlags(fs, args[2:]); err != nil {
 			return err
 		}
 		out, err := newAPIClient(*u, *tok).ExportProject(args[1], *format)
@@ -375,7 +378,7 @@ func runProject(args []string) error {
 		fs := flag.NewFlagSet("project import", flag.ContinueOnError)
 		u := fs.String("url", "", "Velo server URL")
 		tok := fs.String("token", "", "API token")
-		if err := fs.Parse(args[2:]); err != nil {
+		if err := parseFlags(fs, args[2:]); err != nil {
 			return err
 		}
 		data, err := os.ReadFile(args[1])
@@ -460,7 +463,7 @@ func runIssueList(args []string) error {
 	if len(args) > 0 && args[0] == "list" {
 		subArgs = args[1:]
 	}
-	if err := fs.Parse(subArgs); err != nil {
+	if err := parseFlags(fs, subArgs); err != nil {
 		return err
 	}
 	var prioFilter *int
@@ -504,7 +507,7 @@ func runIssueShow(args []string) error {
 	asJSON := fs.Bool("json", false, "Output raw JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[2:]); err != nil {
+	if err := parseFlags(fs, args[2:]); err != nil {
 		return err
 	}
 	d, err := newAPIClient(*u, *tok).GetIssueDetail(ref)
@@ -582,9 +585,10 @@ func runIssueCreate(args []string) error {
 	assignee := fs.String("assignee", "", "Assignee email or \"me\"")
 	cycle := fs.String("cycle", "", "Cycle name")
 	due := fs.String("due", "", "Due date YYYY-MM-DD")
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	labels := splitList(*label)
@@ -603,6 +607,9 @@ func runIssueCreate(args []string) error {
 	})
 	if err != nil {
 		return badState(c, err, *project, *state)
+	}
+	if *asJSON {
+		return printJSON(iss)
 	}
 	fmt.Printf("Created %s: %s [%s]\n", iss.Identifier, iss.Title, iss.StateName)
 	return nil
@@ -626,9 +633,10 @@ func runIssueUpdate(args []string) error {
 	due := fs.String("due", "", "Due date YYYY-MM-DD; empty to clear")
 	parent := fs.String("parent", "", "Parent identifier; empty to make top-level")
 	label := fs.String("label", "", "Comma-separated labels (replaces current); empty to clear")
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[2:]); err != nil {
+	if err := parseFlags(fs, args[2:]); err != nil {
 		return err
 	}
 	// Only flags given on the command line change the issue, so --assignee "" can clear a field.
@@ -666,6 +674,9 @@ func runIssueUpdate(args []string) error {
 		}
 		return issueNotFound(err, ref)
 	}
+	if *asJSON {
+		return printJSON(iss)
+	}
 	fmt.Printf("Updated %s -> State: %s | Priority: %s | Assignee: %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), valueOrDash(iss.AssigneeName))
 	return nil
 }
@@ -674,14 +685,18 @@ func runIssueNext(args []string) error {
 	fs := flag.NewFlagSet("issue next", flag.ContinueOnError)
 	project := fs.String("project", "", "Project key")
 	label := fs.String("label", "", "Label name, e.g. agent")
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	iss, err := newAPIClient(*u, *tok).NextIssue(*project, *label)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return printJSON(iss) // null when nothing is waiting
 	}
 	if iss == nil {
 		fmt.Println("No issue is waiting.")
@@ -699,14 +714,18 @@ func runIssueClaim(args []string) error {
 		return err
 	}
 	fs := flag.NewFlagSet("issue claim", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[2:]); err != nil {
+	if err := parseFlags(fs, args[2:]); err != nil {
 		return err
 	}
 	iss, err := newAPIClient(*u, *tok).ClaimIssue(args[1])
 	if err != nil {
 		return issueNotFound(err, args[1])
+	}
+	if *asJSON {
+		return printJSON(iss)
 	}
 	fmt.Printf("Claimed %s -> %s, assigned to %s\n", iss.Identifier, iss.StateName, iss.AssigneeName)
 	return nil
@@ -722,6 +741,7 @@ func runIssueCheck(args []string) error {
 	fs := flag.NewFlagSet("issue check", flag.ContinueOnError)
 	index := fs.Int("index", 0, "1-based item position instead of text")
 	uncheck := fs.Bool("uncheck", false, "Untick instead of tick")
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
 	item, err := parseWithName(fs, args[2:])
@@ -731,6 +751,9 @@ func runIssueCheck(args []string) error {
 	iss, err := newAPIClient(*u, *tok).CheckItem(args[1], item, *index, "", !*uncheck)
 	if err != nil {
 		return issueNotFound(err, args[1])
+	}
+	if *asJSON {
+		return printJSON(iss)
 	}
 	fmt.Println(iss.Description)
 	return nil
@@ -746,7 +769,7 @@ func runIssueLink(args []string) error {
 	fs := flag.NewFlagSet("issue link", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[4:]); err != nil {
+	if err := parseFlags(fs, args[4:]); err != nil {
 		return err
 	}
 	if _, err := newAPIClient(*u, *tok).LinkIssues(args[1], args[2], args[3]); err != nil {
@@ -766,7 +789,7 @@ func runIssueUnlink(args []string) error {
 	fs := flag.NewFlagSet("issue unlink", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[3:]); err != nil {
+	if err := parseFlags(fs, args[3:]); err != nil {
 		return err
 	}
 	if _, err := newAPIClient(*u, *tok).UnlinkIssues(args[1], args[2]); err != nil {
@@ -786,7 +809,7 @@ func runIssueDelete(args []string) error {
 	fs := flag.NewFlagSet("issue delete", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[2:]); err != nil {
+	if err := parseFlags(fs, args[2:]); err != nil {
 		return err
 	}
 	if err := newAPIClient(*u, *tok).DeleteIssue(args[1]); err != nil {
@@ -806,14 +829,23 @@ func runIssueComment(args []string) error {
 	ref := args[1]
 	body := args[2]
 	fs := flag.NewFlagSet("issue comment", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[3:]); err != nil {
+	// One of comment's own flags where the body belongs is a mistake; other
+	// text that starts with "-" (a Markdown list) is a body.
+	if ownFlag(fs, body) {
+		return fmt.Errorf("%q is a flag where the comment body belongs: put the body right after the issue, then the flags (velo issue comment <KEY-N> <BODY> [--json])", body)
+	}
+	if err := parseFlags(fs, args[3:]); err != nil {
 		return err
 	}
 	cm, err := newAPIClient(*u, *tok).AddComment(ref, body)
 	if err != nil {
 		return issueNotFound(err, ref)
+	}
+	if *asJSON {
+		return printJSON(cm)
 	}
 	fmt.Printf("Added comment on %s by %s\n", ref, cm.AuthorName)
 	return nil
@@ -825,14 +857,26 @@ func runSearch(args []string) error {
 	}
 	query := args[0]
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Print the API's answer as JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args[1:]); err != nil {
+	// One of search's own flags where the query belongs is a mistake; other
+	// text that starts with "-" is a query.
+	if ownFlag(fs, query) {
+		return fmt.Errorf("%q is a flag where the query belongs: put the query first, then the flags (velo search <QUERY> [--json])", query)
+	}
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	hits, err := newAPIClient(*u, *tok).SearchIssues(query, 20)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		if hits == nil {
+			hits = []db.Issue{} // [] rather than null
+		}
+		return printJSON(hits)
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tSTATE\tPRIORITY\tTITLE")
@@ -851,7 +895,7 @@ func runInbox(args []string) error {
 	tok := fs.String("token", "", "API token")
 	all := fs.Bool("all", false, "Include read notifications")
 	asJSON := fs.Bool("json", false, "Print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	list, err := newAPIClient(*u, *tok).ListNotifications(!*all, 0)
@@ -1040,7 +1084,7 @@ func runUsers(args []string) error {
 	asJSON := fs.Bool("json", false, "Output raw JSON")
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	users, err := newAPIClient(*u, *tok).ListUsers()

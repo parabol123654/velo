@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"net/http"
 	"strings"
@@ -66,4 +67,26 @@ func badState(c *client.Client, err error, project, state string) error {
 		names[i] = st.Name
 	}
 	return fmt.Errorf("state %q is not a state of %s; use one of: %s", state, b.Project.Key, strings.Join(names, ", "))
+}
+
+// parseFlags parses args as flags only. The flag parser stops at the first
+// word that is not a flag, so a stray word would silently drop every flag
+// after it, --json, --url and --token included: it is refused instead.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q (quote text that has spaces; flags go after the arguments)", fs.Arg(0))
+	}
+	return nil
+}
+
+// ownFlag reports whether word is one of fs's flags (-x, --x or --x=v).
+func ownFlag(fs *flag.FlagSet, word string) bool {
+	if !strings.HasPrefix(word, "-") {
+		return false
+	}
+	name, _, _ := strings.Cut(strings.TrimLeft(word, "-"), "=")
+	return name != "" && fs.Lookup(name) != nil
 }
