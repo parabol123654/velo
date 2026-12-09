@@ -26,7 +26,7 @@ func (s *Store) webhookProject(ref string) (any, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, nil
 	}
-	p, err := s.GetProject(ref)
+	p, err := s.ResolveProject(ref)
 	if errors.Is(err, ErrNotFound) {
 		return nil, fmt.Errorf("%w: no project %q", ErrValidation, strings.TrimSpace(ref))
 	}

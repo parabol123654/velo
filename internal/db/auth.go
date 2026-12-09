@@ -274,7 +274,7 @@ func (s *Store) CreateAPIToken(userID, name string, scope TokenScope) (string, *
 		if strings.TrimSpace(ref) == "" {
 			return "", nil, fmt.Errorf("%w: project ref cannot be empty", ErrValidation)
 		}
-		p, err := s.GetProject(ref)
+		p, err := s.ResolveProject(ref)
 		if err != nil {
 			return "", nil, fmt.Errorf("%w: unknown project %q", ErrValidation, ref)
 		}

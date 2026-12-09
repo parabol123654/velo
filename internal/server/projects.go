@@ -77,7 +77,7 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListStates(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProject(r.PathValue("ref"))
+	p, err := s.store.ResolveProject(r.PathValue("ref"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -136,7 +136,7 @@ func (s *Server) handleUpdateState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListLabels(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProject(r.PathValue("ref"))
+	p, err := s.store.ResolveProject(r.PathValue("ref"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -150,7 +150,7 @@ func (s *Server) handleListLabels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateLabel(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProject(r.PathValue("ref"))
+	p, err := s.store.ResolveProject(r.PathValue("ref"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -188,7 +188,7 @@ func (s *Server) handleDeleteLabel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListCycles(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProject(r.PathValue("ref"))
+	p, err := s.store.ResolveProject(r.PathValue("ref"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -202,7 +202,7 @@ func (s *Server) handleListCycles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateCycle(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProject(r.PathValue("ref"))
+	p, err := s.store.ResolveProject(r.PathValue("ref"))
 	if err != nil {
 		writeErr(w, err)
 		return

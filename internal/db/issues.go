@@ -58,7 +58,7 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 		return nil, err
 	}
 
-	proj, err := s.GetProject(in.ProjectRef)
+	proj, err := s.ResolveProject(in.ProjectRef)
 	if err != nil {
 		return nil, fmt.Errorf("%w: project not found", ErrValidation)
 	}
@@ -341,11 +341,16 @@ func (s *Store) GetIssue(ref string) (*Issue, error) {
 }
 
 func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
+	return s.listIssues(f, "ws.position ASC, i.position ASC, i.number DESC")
+}
+
+// listIssues is ListIssues in the given SQL order.
+func (s *Store) listIssues(f IssueFilter, orderBy string) ([]Issue, error) {
 	var clauses []string
 	var args []any
 
 	if strings.TrimSpace(f.ProjectRef) != "" {
-		proj, err := s.GetProject(f.ProjectRef)
+		proj, err := s.ResolveProject(f.ProjectRef)
 		if err != nil {
 			return nil, err
 		}
@@ -458,7 +463,7 @@ func (s *Store) ListIssues(f IssueFilter) ([]Issue, error) {
 	if len(clauses) > 0 {
 		query += " WHERE " + strings.Join(clauses, " AND ")
 	}
-	query += " ORDER BY ws.position ASC, i.position ASC, i.number DESC"
+	query += " ORDER BY " + orderBy
 	if f.Limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", f.Limit)
 	}

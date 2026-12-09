@@ -1,9 +1,6 @@
 package db
 
-import (
-	"fmt"
-	"sort"
-)
+import "fmt"
 
 // NextIssue picks the issue an agent (or person) should start next: waiting
 // (unstarted), unassigned and not blocked, most urgent first, then board
@@ -12,24 +9,14 @@ func (s *Store) NextIssue(f IssueFilter) (*Issue, error) {
 	f.StateCategory = "unstarted"
 	f.AssigneeID = "none"
 	f.Unblocked = true
-	f.Limit = 0
-	issues, err := s.ListIssues(f)
+	f.Limit = 1
+	f.NoDescription = true
+	// Highest priority first, "no priority" (0) last (said outright, though
+	// DESC alone does it); then board position, number, and id across projects.
+	issues, err := s.listIssues(f, "i.priority = 0 ASC, i.priority DESC, i.position ASC, i.number ASC, i.id ASC")
 	if err != nil || len(issues) == 0 {
 		return nil, err
 	}
-	sort.SliceStable(issues, func(a, b int) bool {
-		pa, pb := issues[a].Priority, issues[b].Priority
-		if (pa == 0) != (pb == 0) {
-			return pb == 0 // "no priority" goes last
-		}
-		if pa != pb {
-			return pa > pb
-		}
-		if issues[a].Position != issues[b].Position {
-			return issues[a].Position < issues[b].Position
-		}
-		return issues[a].Number < issues[b].Number
-	})
 	return s.GetIssue(issues[0].ID)
 }
 

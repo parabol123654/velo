@@ -118,6 +118,8 @@ func (s *Store) ListProjects() ([]Project, error) {
 	return out, rows.Err()
 }
 
+// GetProject finds a project by ID or key, with its issue counts. Its lookup
+// matches ResolveProject's: change both together.
 func (s *Store) GetProject(ref string) (*Project, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -134,6 +136,29 @@ func (s *Store) GetProject(ref string) (*Project, error) {
 		WHERE p.id = ? OR p.key = ? COLLATE NOCASE
 		GROUP BY p.id
 	`, ref, ref).Scan(&p.ID, &p.Key, &p.Name, &p.Description, &p.IssueSeq, &p.CreatedAt, &p.IssueCount, &p.OpenIssueCount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ResolveProject finds a project by ID or key (any case) without counting
+// its issues: for filters and writes that only need which project it is.
+// IssueCount and OpenIssueCount are left zero; GetProject fills them in.
+// Its lookup matches GetProject's: change both together.
+func (s *Store) ResolveProject(ref string) (*Project, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, ErrNotFound
+	}
+	var p Project
+	err := s.db.QueryRow(`
+		SELECT id, key, name, description, issue_seq, created_at FROM projects
+		WHERE id = ? OR key = ? COLLATE NOCASE
+	`, ref, ref).Scan(&p.ID, &p.Key, &p.Name, &p.Description, &p.IssueSeq, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

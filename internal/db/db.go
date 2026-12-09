@@ -292,12 +292,14 @@ CREATE INDEX IF NOT EXISTS idx_issues_project_state ON issues(project_id, state_
 CREATE INDEX IF NOT EXISTS idx_issues_parent ON issues(parent_id);
 CREATE INDEX IF NOT EXISTS idx_issues_cycle ON issues(cycle_id);
 CREATE INDEX IF NOT EXISTS idx_issues_assignee ON issues(assignee_id);
+CREATE INDEX IF NOT EXISTS idx_issues_creator ON issues(creator_id);
 
 CREATE TABLE IF NOT EXISTS issue_labels (
 	issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
 	label_id TEXT NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
 	PRIMARY KEY (issue_id, label_id)
 );
+CREATE INDEX IF NOT EXISTS idx_issue_labels_label ON issue_labels(label_id);
 
 CREATE TABLE IF NOT EXISTS issue_links (
 	id         TEXT PRIMARY KEY,
@@ -319,6 +321,7 @@ CREATE TABLE IF NOT EXISTS comments (
 	updated_at DATETIME NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_comments_issue ON comments(issue_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_comments_author ON comments(author_id);
 
 CREATE TABLE IF NOT EXISTS activities (
 	id         TEXT PRIMARY KEY,
@@ -332,6 +335,7 @@ CREATE TABLE IF NOT EXISTS activities (
 	created_at DATETIME NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_activities_issue ON activities(issue_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_activities_actor ON activities(actor_id);
 
 CREATE TABLE IF NOT EXISTS saved_filters (
 	id         TEXT PRIMARY KEY,
@@ -392,6 +396,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_issue ON notifications(issue_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_actor ON notifications(actor_id);
 
 -- Outgoing webhooks (#8): issue and comment events POSTed to url, signed with
 -- secret. No project: every project. last_* describe the latest attempt.

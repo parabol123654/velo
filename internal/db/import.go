@@ -103,7 +103,7 @@ func (s *Store) ImportIssues(actorID, projectRef string, b *ImportBatch, dryRun 
 	if err := checkImportBatch(b); err != nil {
 		return nil, err
 	}
-	proj, err := s.GetProject(projectRef)
+	proj, err := s.ResolveProject(projectRef)
 	if err != nil {
 		return nil, err
 	}

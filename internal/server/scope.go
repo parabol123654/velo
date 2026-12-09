@@ -78,7 +78,7 @@ func (s *Server) inProject(kind string) tokenRule {
 		switch kind {
 		case "project":
 			var p *db.Project
-			if p, err = s.store.GetProject(r.PathValue("ref")); err == nil {
+			if p, err = s.store.ResolveProject(r.PathValue("ref")); err == nil {
 				projectID = p.ID
 			}
 		case "issue":
