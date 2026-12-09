@@ -1,7 +1,6 @@
 package db
 
 import (
-	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -199,7 +198,7 @@ func (s *Store) BlockedIssueIDs(issueID string) ([]string, error) {
 
 // blockChain returns the identifiers along a chain of blocks links from
 // "from" to "to" (both included), or nil when "from" does not block "to".
-func blockChain(tx *sql.Tx, from, to string) ([]string, error) {
+func blockChain(tx querier, from, to string) ([]string, error) {
 	prev := map[string]string{from: ""}
 	queue := []string{from}
 	for len(queue) > 0 {
@@ -253,7 +252,7 @@ var reverseKind = map[string]string{
 // logLink records a link (added) or an unlink (removed) on both issues, each
 // from its own side: "blocks DEV-2" on one is "blocked_by DEV-1" on the other.
 // removed and added are kinds as seen from "from"; one of them is empty.
-func (s *Store) logLink(tx *sql.Tx, actorID string, from, to *Issue, removed, added string) error {
+func (s *Store) logLink(tx querier, actorID string, from, to *Issue, removed, added string) error {
 	side := func(kind string, other *Issue) string {
 		if kind == "" {
 			return ""

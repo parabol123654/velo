@@ -660,7 +660,7 @@ func (s *Store) setPassword(userID, next, keepSession string) error {
 // keepsAnAdmin fails a transaction that left no enabled admin. It runs after
 // the change, in the same transaction, so two concurrent removals cannot both
 // pass (the store has one connection: a transaction holds off every other).
-func keepsAnAdmin(tx *sql.Tx) error {
+func keepsAnAdmin(tx querier) error {
 	var n int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL`).Scan(&n); err != nil {
 		return err

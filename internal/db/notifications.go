@@ -44,7 +44,7 @@ const notificationSelect = `
 	JOIN users u ON u.id = n.actor_id`
 
 // watchTx makes userID watch the issue; watching twice is fine.
-func watchTx(tx *sql.Tx, issueID, userID string, now time.Time) error {
+func watchTx(tx querier, issueID, userID string, now time.Time) error {
 	if userID == "" {
 		return nil
 	}
@@ -55,7 +55,7 @@ func watchTx(tx *sql.Tx, issueID, userID string, now time.Time) error {
 // notifyTx records a notification of kind for the issue's watchers and its
 // assignee, except the actor, disabled users and the GitHub bot (nobody
 // reads its inbox), and returns their IDs.
-func (s *Store) notifyTx(tx *sql.Tx, issueID, actorID, kind string, now time.Time) ([]string, error) {
+func (s *Store) notifyTx(tx querier, issueID, actorID, kind string, now time.Time) ([]string, error) {
 	if s.quiet {
 		return nil, nil
 	}

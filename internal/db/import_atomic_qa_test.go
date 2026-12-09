@@ -178,9 +178,10 @@ func TestQAImportFailureAtEveryStageLeavesNothing(t *testing.T) {
 	}
 }
 
-// If deleting the half-imported project fails too, the caller learns it, and
-// the first error still decides the kind (a 400 here).
-func TestQAImportCleanupFailureIsJoined(t *testing.T) {
+// A failed import is rolled back, not cleaned up with a DELETE (gap 32): even
+// where projects cannot be deleted, the caller gets only the first error, a
+// 400 here, and no project is left.
+func TestQAImportFailureNeedsNoCleanup(t *testing.T) {
 	st := newTestStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
 	if _, err := st.db.Exec(`CREATE TRIGGER qa_nodelete BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'qa cannot delete'); END`); err != nil {
@@ -190,17 +191,14 @@ func TestQAImportCleanupFailureIsJoined(t *testing.T) {
 	// A parent loop: OLD-1 under OLD-3 while OLD-3 is under OLD-2 under OLD-1.
 	b.Issues[2].ParentIdent = "OLD-3"
 	_, err := st.ImportProjectJSON(admin.ID, b)
-	if !errors.Is(err, ErrValidation) {
-		t.Fatalf("want a validation error, got %v", err)
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "would make a loop") {
+		t.Fatalf("want the loop's validation error, got %v", err)
 	}
-	for _, want := range []string{"would make a loop", "the half-imported project IMP could not be removed"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("error %q does not contain %q", err, want)
-		}
+	if strings.Contains(err.Error(), "could not be removed") || strings.Contains(err.Error(), "qa cannot delete") {
+		t.Fatalf("error %q talks about a cleanup", err)
 	}
-	// The database detail is logged, not returned: a 4xx shows err's text.
-	if strings.Contains(err.Error(), "qa cannot delete") {
-		t.Fatalf("error %q carries the database detail", err)
+	if _, err := st.GetProject("IMP"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the failed import left project IMP: %v", err)
 	}
 }
 

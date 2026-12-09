@@ -546,7 +546,7 @@ func (s *Store) UpdateIssue(actorID, ref string, patch UpdateIssueInput) (*Issue
 
 // notifyPatch runs after applyIssuePatch in the same tx: a new assignee
 // watches, and watchers and the assignee hear of an assignee or state change.
-func (s *Store) notifyPatch(tx *sql.Tx, actorID string, cur *Issue) ([]string, error) {
+func (s *Store) notifyPatch(tx querier, actorID string, cur *Issue) ([]string, error) {
 	after, err := issueInTx(tx, cur.ID)
 	if err != nil {
 		return nil, err
@@ -576,7 +576,7 @@ func (s *Store) notifyPatch(tx *sql.Tx, actorID string, cur *Issue) ([]string, e
 // issueInTx reads an issue through tx, so a change is based on the row as it
 // is inside the transaction. (The pool has one connection: reading through
 // s.db while tx is open would block.) Labels, sub-issues and links are not loaded.
-func issueInTx(tx *sql.Tx, ref string) (*Issue, error) {
+func issueInTx(tx querier, ref string) (*Issue, error) {
 	ref = strings.TrimSpace(ref)
 	it, err := scanIssue(tx.QueryRow(baseIssueSelect+` WHERE i.id = ? OR i.identifier = ? COLLATE NOCASE`, ref, ref))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -590,7 +590,7 @@ func issueInTx(tx *sql.Tx, ref string) (*Issue, error) {
 
 // applyIssuePatch writes patch onto cur (read through the same tx) and logs
 // an activity per changed field.
-func (s *Store) applyIssuePatch(tx *sql.Tx, actorID string, cur *Issue, patch UpdateIssueInput) error {
+func (s *Store) applyIssuePatch(tx querier, actorID string, cur *Issue, patch UpdateIssueInput) error {
 	var err error
 	now := nowUTC()
 	logActivity := func(field, oldVal, newVal string) error {
@@ -1090,7 +1090,7 @@ const labelMatchSQL = `EXISTS (SELECT 1 FROM issue_labels il JOIN labels lb ON l
 // setLabels adds labels, by ID or by name ignoring case (Unicode included,
 // an exact name first), to an issue. Any reference that is not a label of the
 // project fails the whole call, so the caller's transaction writes nothing.
-func setLabels(tx *sql.Tx, projectID, issueID string, refs []string) error {
+func setLabels(tx querier, projectID, issueID string, refs []string) error {
 	var unknown []string
 	for _, ref := range refs {
 		var id string
@@ -1120,7 +1120,7 @@ func setLabels(tx *sql.Tx, projectID, issueID string, refs []string) error {
 }
 
 // labelNames lists an issue's label names, sorted, as "bug, feature".
-func labelNames(tx *sql.Tx, issueID string) (string, error) {
+func labelNames(tx querier, issueID string) (string, error) {
 	rows, err := tx.Query(`SELECT l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id
 		WHERE il.issue_id = ? ORDER BY l.name COLLATE NOCASE`, issueID)
 	if err != nil {

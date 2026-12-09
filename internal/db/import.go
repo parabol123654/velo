@@ -226,7 +226,7 @@ func checkImportBatch(b *ImportBatch) error {
 
 type importer struct {
 	s       *Store
-	tx      *sql.Tx
+	tx      txn
 	actorID string
 	proj    *Project
 	source  string

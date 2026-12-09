@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	"slices"
 	"strconv"
@@ -154,10 +153,13 @@ func (s *Store) ImportProjectJSON(actorID string, b *ExportBundle) (*Project, er
 	return &res.Project, nil
 }
 
+// testHookImportBundle, when set (by tests), runs part way through an import.
+var testHookImportBundle func()
+
 // ImportProjectBundle creates a project from a JSON bundle. An issue whose
 // assignee email belongs to no enabled user is left unassigned and listed in
 // the result.
-func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *ImportedProject, err error) {
+func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (*ImportedProject, error) {
 	if b == nil || b.Project.Key == "" || b.Project.Name == "" {
 		return nil, fmt.Errorf("%w: invalid export bundle", ErrValidation)
 	}
@@ -209,8 +211,8 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 			return nil, fmt.Errorf("issue %s: %w", ei.Identifier, err)
 		}
 	}
-	// Check labels and states before creating anything: import is not one
-	// transaction, and CreateIssue refuses unknown ones. Names match with
+	// Check labels and states before creating anything, with errors that
+	// name the issue: CreateIssue refuses unknown ones. Names match with
 	// foldKey, so "LỖI" finds "lỗi"; CreateIssue's state match is SQLite
 	// NOCASE, which folds ASCII only, so issues get label and state IDs below.
 	//
@@ -352,215 +354,216 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (_ *Importe
 	if keepNumbers {
 		startSeq = max(maxNumber, b.Project.IssueSeq)
 	}
-	proj, err := s.createProject(b.Project.Key, b.Project.Name, b.Project.Description, startSeq)
-	if err != nil {
-		return nil, err
-	}
-	// Import is not one transaction: if a later step fails, delete the
-	// project again so a fixed bundle can be imported under the same key.
-	defer func() {
+	// One transaction: nobody sees the project before it is complete, and a
+	// failure or a crash leaves nothing, so the key stays free.
+	var out *ImportedProject
+	err := s.inTx(func(s *Store) error {
+		proj, err := s.createProject(b.Project.Key, b.Project.Name, b.Project.Description, startSeq)
 		if err != nil {
-			if _, _, delErr := s.DeleteProject(proj.ID); delErr != nil {
-				// The caller learns the key is still taken; the database
-				// detail goes to the log, not into a 4xx message.
-				log.Printf("removing the half-imported project %s: %v", proj.Key, delErr)
-				err = errors.Join(err, fmt.Errorf("the half-imported project %s could not be removed", proj.Key))
-			}
+			return err
 		}
-	}()
 
-	stateByName := map[string]string{} // foldKey(name) -> state ID
-	if len(bundleStates) == 0 {
-		states, err := s.ListWorkflowStates(proj.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, st := range states {
-			stateByName[foldKey(st.Name)] = st.ID
-		}
-	} else {
-		// Swap the defaults for the bundle's states in one transaction, so
-		// the project never has no states. Colors and positions default as
-		// in CreateWorkflowState.
-		tx, err := s.db.Begin()
-		if err != nil {
-			return nil, err
-		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(`DELETE FROM workflow_states WHERE project_id = ?`, proj.ID); err != nil {
-			return nil, err
-		}
-		last := 0.0
-		for _, st := range bundleStates {
-			color, pos := st.Color, st.Position
-			if color == "" {
-				color = "#64748b"
-			}
-			if pos <= 0 {
-				pos = last + 1000
-			}
-			last = max(last, pos)
-			id := newID()
-			if _, err := tx.Exec(
-				`INSERT INTO workflow_states (id, project_id, name, category, color, position) VALUES (?, ?, ?, ?, ?, ?)`,
-				id, proj.ID, strings.TrimSpace(st.Name), st.Category, color, pos,
-			); err != nil {
-				return nil, err
-			}
-			stateByName[foldKey(st.Name)] = id
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, err
-		}
-	}
-	labelByName := map[string]string{} // foldKey(name) -> label ID
-	if b.Labels == nil {
-		labels, err := s.ListLabels(proj.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range labels {
-			labelByName[foldKey(l.Name)] = l.ID
-		}
-	} else {
-		// Swap the default labels for the bundle's in one transaction, as
-		// for states. Colors default as in CreateLabel.
-		tx, err := s.db.Begin()
-		if err != nil {
-			return nil, err
-		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(`DELETE FROM labels WHERE project_id = ?`, proj.ID); err != nil {
-			return nil, err
-		}
-		for _, l := range bundleLabels {
-			color := l.Color
-			if color == "" {
-				color = defaultLabelColor
-			}
-			id := newID()
-			if _, err := tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`,
-				id, proj.ID, strings.TrimSpace(l.Name), color); err != nil {
-				return nil, err
-			}
-			labelByName[foldKey(l.Name)] = id
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, err
-		}
-	}
-	cycleByName := map[string]string{} // foldKey(name) -> cycle ID
-	for _, c := range b.Cycles {
-		created, err := s.CreateCycle(proj.ID, c.Name, c.Description, c.StartDate, c.EndDate, c.Status)
-		if err != nil {
-			return nil, err
-		}
-		cycleByName[foldKey(created.Name)] = created.ID
-	}
-
-	identMap := map[string]string{} // old identifier -> new identifier
-	var unassigned []string         // "NEW-2: email" of issues left unassigned
-	for _, ei := range b.Issues {
-		var labelIDs []string
-		for _, name := range ei.Labels {
-			if id := labelByName[foldKey(name)]; !slices.Contains(labelIDs, id) {
-				labelIDs = append(labelIDs, id)
-			}
-		}
-		var assigneeID string
-		// Stored emails are lower-cased with strings.ToLower; COLLATE NOCASE
-		// folds only ASCII, so lower-case here too.
-		email := strings.TrimSpace(ei.Assignee)
-		if email != "" {
-			err := s.db.QueryRow(`SELECT id FROM users WHERE email = ? COLLATE NOCASE AND disabled_at IS NULL`, strings.ToLower(email)).Scan(&assigneeID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
-		}
-		in := CreateIssueInput{
-			ProjectRef:  proj.ID,
-			Title:       ei.Title,
-			Description: ei.Description,
-			StateID:     stateByName[foldKey(ei.StateName)],
-			Priority:    ei.Priority,
-			AssigneeID:  assigneeID,
-			CycleID:     cycleByName[foldKey(ei.CycleName)],
-			DueDate:     ei.DueDate,
-			LabelIDs:    labelIDs,
-		}
-		if keepNumbers {
-			in.number = ei.Number
-		}
-		iss, err := s.CreateIssue(actorID, in)
-		if err != nil {
-			return nil, err
-		}
-		if email != "" && assigneeID == "" {
-			unassigned = append(unassigned, iss.Identifier+": "+email)
-		}
-		identMap[ei.Identifier] = iss.Identifier
-		if !ei.CreatedAt.IsZero() {
-			if _, err := s.db.Exec(`UPDATE issues SET created_at = ? WHERE id = ?`, ei.CreatedAt.UTC(), iss.ID); err != nil {
-				return nil, fmt.Errorf("issue %s: %w", ei.Identifier, err)
-			}
-		}
-		for _, cm := range ei.Comments {
-			body := cm.Body
-			// A first line names the author, as the batch importer writes,
-			// unless the importing user wrote it, so a round trip keeps the
-			// text. A line already in the body is never trusted (anyone can
-			// type one), so a copy imported again by someone else gets one
-			// more line, naming who posted it there. Names are not unique, so
-			// a namesake's comment gets no line.
-			if a := strings.TrimSpace(cm.Author); a != actorName {
-				if line := authorLine(a, cm.CreatedAt); line != "" {
-					body = line + "\n\n" + strings.TrimSpace(body)
-				}
-			}
-			c, err := s.AddComment(actorID, iss.ID, body)
+		stateByName := map[string]string{} // foldKey(name) -> state ID
+		if len(bundleStates) == 0 {
+			states, err := s.ListWorkflowStates(proj.ID)
 			if err != nil {
-				return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
+				return err
 			}
-			// Keep the exported dates; updated_at equals created_at unless
-			// the comment was edited. A bundle without dates keeps the
-			// import time.
-			if !cm.CreatedAt.IsZero() {
-				created := cm.CreatedAt.UTC()
-				updated := created
-				if !cm.UpdatedAt.IsZero() && cm.UpdatedAt.After(cm.CreatedAt) {
-					updated = cm.UpdatedAt.UTC()
+			for _, st := range states {
+				stateByName[foldKey(st.Name)] = st.ID
+			}
+		} else {
+			// Swap the defaults for the bundle's states in one transaction, so
+			// the project never has no states. Colors and positions default as
+			// in CreateWorkflowState.
+			tx, err := s.db.Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if _, err := tx.Exec(`DELETE FROM workflow_states WHERE project_id = ?`, proj.ID); err != nil {
+				return err
+			}
+			last := 0.0
+			for _, st := range bundleStates {
+				color, pos := st.Color, st.Position
+				if color == "" {
+					color = "#64748b"
 				}
-				if _, err := s.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, created, updated, c.ID); err != nil {
-					return nil, fmt.Errorf("comment on %s: %w", ei.Identifier, err)
+				if pos <= 0 {
+					pos = last + 1000
 				}
+				last = max(last, pos)
+				id := newID()
+				if _, err := tx.Exec(
+					`INSERT INTO workflow_states (id, project_id, name, category, color, position) VALUES (?, ?, ?, ?, ?, ?)`,
+					id, proj.ID, strings.TrimSpace(st.Name), st.Category, color, pos,
+				); err != nil {
+					return err
+				}
+				stateByName[foldKey(st.Name)] = id
+			}
+			if err := tx.Commit(); err != nil {
+				return err
 			}
 		}
-	}
+		labelByName := map[string]string{} // foldKey(name) -> label ID
+		if b.Labels == nil {
+			labels, err := s.ListLabels(proj.ID)
+			if err != nil {
+				return err
+			}
+			for _, l := range labels {
+				labelByName[foldKey(l.Name)] = l.ID
+			}
+		} else {
+			// Swap the default labels for the bundle's in one transaction, as
+			// for states. Colors default as in CreateLabel.
+			tx, err := s.db.Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if _, err := tx.Exec(`DELETE FROM labels WHERE project_id = ?`, proj.ID); err != nil {
+				return err
+			}
+			for _, l := range bundleLabels {
+				color := l.Color
+				if color == "" {
+					color = defaultLabelColor
+				}
+				id := newID()
+				if _, err := tx.Exec(`INSERT INTO labels (id, project_id, name, color) VALUES (?, ?, ?, ?)`,
+					id, proj.ID, strings.TrimSpace(l.Name), color); err != nil {
+					return err
+				}
+				labelByName[foldKey(l.Name)] = id
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+		}
+		cycleByName := map[string]string{} // foldKey(name) -> cycle ID
+		for _, c := range b.Cycles {
+			created, err := s.CreateCycle(proj.ID, c.Name, c.Description, c.StartDate, c.EndDate, c.Status)
+			if err != nil {
+				return err
+			}
+			cycleByName[foldKey(created.Name)] = created.ID
+		}
 
-	// Second pass to restore parent-child links regardless of ordering
-	for _, ei := range b.Issues {
-		if ei.ParentIdent != "" {
-			newChild := identMap[ei.Identifier]
-			newParent := identMap[ei.ParentIdent]
-			if newChild != "" && newParent != "" {
-				if _, err := s.UpdateIssue(actorID, newChild, UpdateIssueInput{ParentID: &newParent}); err != nil {
-					return nil, fmt.Errorf("parent of %s: %w", ei.Identifier, err)
+		identMap := map[string]string{} // old identifier -> new identifier
+		var unassigned []string         // "NEW-2: email" of issues left unassigned
+		for _, ei := range b.Issues {
+			var labelIDs []string
+			for _, name := range ei.Labels {
+				if id := labelByName[foldKey(name)]; !slices.Contains(labelIDs, id) {
+					labelIDs = append(labelIDs, id)
+				}
+			}
+			var assigneeID string
+			// Stored emails are lower-cased with strings.ToLower; COLLATE NOCASE
+			// folds only ASCII, so lower-case here too.
+			email := strings.TrimSpace(ei.Assignee)
+			if email != "" {
+				err := s.db.QueryRow(`SELECT id FROM users WHERE email = ? COLLATE NOCASE AND disabled_at IS NULL`, strings.ToLower(email)).Scan(&assigneeID)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			in := CreateIssueInput{
+				ProjectRef:  proj.ID,
+				Title:       ei.Title,
+				Description: ei.Description,
+				StateID:     stateByName[foldKey(ei.StateName)],
+				Priority:    ei.Priority,
+				AssigneeID:  assigneeID,
+				CycleID:     cycleByName[foldKey(ei.CycleName)],
+				DueDate:     ei.DueDate,
+				LabelIDs:    labelIDs,
+			}
+			if keepNumbers {
+				in.number = ei.Number
+			}
+			iss, err := s.CreateIssue(actorID, in)
+			if err != nil {
+				return err
+			}
+			if email != "" && assigneeID == "" {
+				unassigned = append(unassigned, iss.Identifier+": "+email)
+			}
+			identMap[ei.Identifier] = iss.Identifier
+			if !ei.CreatedAt.IsZero() {
+				if _, err := s.db.Exec(`UPDATE issues SET created_at = ? WHERE id = ?`, ei.CreatedAt.UTC(), iss.ID); err != nil {
+					return fmt.Errorf("issue %s: %w", ei.Identifier, err)
+				}
+			}
+			for _, cm := range ei.Comments {
+				body := cm.Body
+				// A first line names the author, as the batch importer writes,
+				// unless the importing user wrote it, so a round trip keeps the
+				// text. A line already in the body is never trusted (anyone can
+				// type one), so a copy imported again by someone else gets one
+				// more line, naming who posted it there. Names are not unique, so
+				// a namesake's comment gets no line.
+				if a := strings.TrimSpace(cm.Author); a != actorName {
+					if line := authorLine(a, cm.CreatedAt); line != "" {
+						body = line + "\n\n" + strings.TrimSpace(body)
+					}
+				}
+				c, err := s.AddComment(actorID, iss.ID, body)
+				if err != nil {
+					return fmt.Errorf("comment on %s: %w", ei.Identifier, err)
+				}
+				// Keep the exported dates; updated_at equals created_at unless
+				// the comment was edited. A bundle without dates keeps the
+				// import time.
+				if !cm.CreatedAt.IsZero() {
+					created := cm.CreatedAt.UTC()
+					updated := created
+					if !cm.UpdatedAt.IsZero() && cm.UpdatedAt.After(cm.CreatedAt) {
+						updated = cm.UpdatedAt.UTC()
+					}
+					if _, err := s.db.Exec(`UPDATE comments SET created_at = ?, updated_at = ? WHERE id = ?`, created, updated, c.ID); err != nil {
+						return fmt.Errorf("comment on %s: %w", ei.Identifier, err)
+					}
 				}
 			}
 		}
-	}
 
-	// Links last, once every issue exists.
-	for _, l := range b.Links {
-		if _, _, err := s.LinkIssues(actorID, identMap[l.Source], l.Kind, identMap[l.Target]); err != nil {
-			return nil, fmt.Errorf("link %s %s %s: %w", l.Source, l.Kind, l.Target, err)
+		if testHookImportBundle != nil {
+			testHookImportBundle()
 		}
-	}
-	p, err := s.GetProject(proj.ID)
+		// Second pass to restore parent-child links regardless of ordering
+		for _, ei := range b.Issues {
+			if ei.ParentIdent != "" {
+				newChild := identMap[ei.Identifier]
+				newParent := identMap[ei.ParentIdent]
+				if newChild != "" && newParent != "" {
+					if _, err := s.UpdateIssue(actorID, newChild, UpdateIssueInput{ParentID: &newParent}); err != nil {
+						return fmt.Errorf("parent of %s: %w", ei.Identifier, err)
+					}
+				}
+			}
+		}
+
+		// Links last, once every issue exists.
+		for _, l := range b.Links {
+			if _, _, err := s.LinkIssues(actorID, identMap[l.Source], l.Kind, identMap[l.Target]); err != nil {
+				return fmt.Errorf("link %s %s %s: %w", l.Source, l.Kind, l.Target, err)
+			}
+		}
+		p, err := s.GetProject(proj.ID)
+		if err != nil {
+			return err
+		}
+		out = &ImportedProject{Project: *p, Unassigned: unassigned}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	return &ImportedProject{Project: *p, Unassigned: unassigned}, nil
+	return out, nil
 }
 
 // foldKey is a name for comparing ignoring case, Unicode included: upper
