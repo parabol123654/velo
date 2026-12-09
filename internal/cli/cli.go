@@ -26,6 +26,13 @@ import (
 )
 
 func Run(args []string) error {
+	if len(args) > 0 && args[0] == "login" {
+		return run(args) // its errors already say how to log in
+	}
+	return withHints(run(args))
+}
+
+func run(args []string) error {
 	if len(args) == 0 {
 		printUsage()
 		return nil
@@ -215,10 +222,24 @@ func runLogin(args []string) error {
 		return fmt.Errorf("--token is required (generate one in Web UI -> Settings -> API & MCP)")
 	}
 	cfg := client.Config{URL: strings.TrimSpace(*u), Token: strings.TrimSpace(*tok)}
+	// Check the token before saving it, so a typo is caught now rather than
+	// by the next command.
+	who, err := client.New(cfg.URL, cfg.Token).Whoami()
+	var ae *client.APIError
+	if errors.As(err, &ae) || (err != nil && strings.HasPrefix(err.Error(), "decode response")) {
+		// Reached, but not a Velo answer: a wrong --url, or a proxy.
+		return fmt.Errorf("the server at %s did not answer as velo serve does (%v), so the token was not saved: is --url its address?", cfg.URL, err)
+	}
+	if err != nil {
+		return fmt.Errorf("could not reach %s, so the token was not saved: %w (is velo serve running there? give its address with --url)", cfg.URL, err)
+	}
+	if who == nil {
+		return fmt.Errorf("the server at %s does not accept this token, so it was not saved: make one in the web UI under Settings → API & MCP", cfg.URL)
+	}
 	if err := client.SaveConfig(cfg); err != nil {
 		return err
 	}
-	fmt.Printf("Saved credentials to %s\n", client.ConfigPath())
+	fmt.Printf("Logged in to %s as %s <%s>; saved to %s\n", cfg.URL, who.Name, who.Email, client.ConfigPath())
 	return nil
 }
 
@@ -291,6 +312,9 @@ func runProject(args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: velo project show <KEY>")
 		}
+		if err := positional(args, 1, "velo project show <KEY> [--json]"); err != nil {
+			return err
+		}
 		fs := flag.NewFlagSet("project show", flag.ContinueOnError)
 		asJSON := fs.Bool("json", false, "Output raw JSON")
 		u := fs.String("url", "", "Velo server URL")
@@ -300,7 +324,7 @@ func runProject(args []string) error {
 		}
 		b, err := newAPIClient(*u, *tok).GetProject(args[1])
 		if err != nil {
-			return err
+			return notFound(err, "project "+args[1], "velo project list shows the projects")
 		}
 		if *asJSON {
 			return printJSON(b)
@@ -327,6 +351,9 @@ func runProject(args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: velo project export <KEY> [--format markdown|json]")
 		}
+		if err := positional(args, 1, "velo project export <KEY> [--format markdown|json]"); err != nil {
+			return err
+		}
 		fs := flag.NewFlagSet("project export", flag.ContinueOnError)
 		format := fs.String("format", "markdown", "markdown or json")
 		u := fs.String("url", "", "Velo server URL")
@@ -336,7 +363,7 @@ func runProject(args []string) error {
 		}
 		out, err := newAPIClient(*u, *tok).ExportProject(args[1], *format)
 		if err != nil {
-			return err
+			return notFound(err, "project "+args[1], "velo project list shows the projects")
 		}
 		_, err = os.Stdout.Write(out)
 		return err
@@ -469,6 +496,9 @@ func runIssueShow(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue show <KEY-N>")
 	}
+	if err := positional(args, 1, "velo issue show <KEY-N> [--json]"); err != nil {
+		return err
+	}
 	ref := args[1]
 	fs := flag.NewFlagSet("issue show", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "Output raw JSON")
@@ -479,7 +509,7 @@ func runIssueShow(args []string) error {
 	}
 	d, err := newAPIClient(*u, *tok).GetIssueDetail(ref)
 	if err != nil {
-		return err
+		return issueNotFound(err, ref)
 	}
 	if *asJSON {
 		b, _ := json.MarshalIndent(d, "", "  ")
@@ -558,7 +588,8 @@ func runIssueCreate(args []string) error {
 		return err
 	}
 	labels := splitList(*label)
-	iss, err := newAPIClient(*u, *tok).CreateIssue(db.CreateIssueInput{
+	c := newAPIClient(*u, *tok)
+	iss, err := c.CreateIssue(db.CreateIssueInput{
 		ProjectRef:  *project,
 		ParentRef:   *parent,
 		Title:       *title,
@@ -571,7 +602,7 @@ func runIssueCreate(args []string) error {
 		LabelIDs:    labels,
 	})
 	if err != nil {
-		return err
+		return badState(c, err, *project, *state)
 	}
 	fmt.Printf("Created %s: %s [%s]\n", iss.Identifier, iss.Title, iss.StateName)
 	return nil
@@ -580,6 +611,9 @@ func runIssueCreate(args []string) error {
 func runIssueUpdate(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue update <KEY-N> [--state ...] [--priority ...] [--title ...] [--desc ...] [--assignee ...] [--cycle ...] [--due ...] [--parent ...] [--label ...]")
+	}
+	if err := positional(args, 1, "velo issue update <KEY-N> [--state ...] ..."); err != nil {
+		return err
 	}
 	ref := args[1]
 	fs := flag.NewFlagSet("issue update", flag.ContinueOnError)
@@ -622,9 +656,15 @@ func runIssueUpdate(args []string) error {
 			patch.LabelIDs = &labels
 		}
 	})
-	iss, err := newAPIClient(*u, *tok).UpdateIssue(ref, patch)
+	c := newAPIClient(*u, *tok)
+	iss, err := c.UpdateIssue(ref, patch)
 	if err != nil {
-		return err
+		if patch.StateID != nil {
+			if d, derr := c.GetIssueDetail(ref); derr == nil {
+				return badState(c, err, d.Issue.ProjectKey, *state)
+			}
+		}
+		return issueNotFound(err, ref)
 	}
 	fmt.Printf("Updated %s -> State: %s | Priority: %s | Assignee: %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), valueOrDash(iss.AssigneeName))
 	return nil
@@ -655,6 +695,9 @@ func runIssueClaim(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue claim <KEY-N>")
 	}
+	if err := positional(args, 1, "velo issue claim <KEY-N>"); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("issue claim", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
@@ -663,7 +706,7 @@ func runIssueClaim(args []string) error {
 	}
 	iss, err := newAPIClient(*u, *tok).ClaimIssue(args[1])
 	if err != nil {
-		return err
+		return issueNotFound(err, args[1])
 	}
 	fmt.Printf("Claimed %s -> %s, assigned to %s\n", iss.Identifier, iss.StateName, iss.AssigneeName)
 	return nil
@@ -672,6 +715,9 @@ func runIssueClaim(args []string) error {
 func runIssueCheck(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue check <KEY-N> [ITEM TEXT] [--index N] [--uncheck]")
+	}
+	if err := positional(args, 1, "velo issue check <KEY-N> [ITEM TEXT] [--index N] [--uncheck]"); err != nil {
+		return err
 	}
 	fs := flag.NewFlagSet("issue check", flag.ContinueOnError)
 	index := fs.Int("index", 0, "1-based item position instead of text")
@@ -684,7 +730,7 @@ func runIssueCheck(args []string) error {
 	}
 	iss, err := newAPIClient(*u, *tok).CheckItem(args[1], item, *index, "", !*uncheck)
 	if err != nil {
-		return err
+		return issueNotFound(err, args[1])
 	}
 	fmt.Println(iss.Description)
 	return nil
@@ -694,6 +740,9 @@ func runIssueLink(args []string) error {
 	if len(args) < 4 {
 		return fmt.Errorf("usage: velo issue link <KEY-N> <blocks|blocked_by|relates|duplicates|duplicated_by> <KEY-M>")
 	}
+	if err := positional(args, 3, "velo issue link <KEY-N> <KIND> <KEY-M>"); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("issue link", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
@@ -701,7 +750,7 @@ func runIssueLink(args []string) error {
 		return err
 	}
 	if _, err := newAPIClient(*u, *tok).LinkIssues(args[1], args[2], args[3]); err != nil {
-		return err
+		return notFound(err, "issue "+args[1]+" or "+args[3], findIssue)
 	}
 	fmt.Printf("Linked: %s %s %s\n", args[1], args[2], args[3])
 	return nil
@@ -711,6 +760,9 @@ func runIssueUnlink(args []string) error {
 	if len(args) < 3 {
 		return fmt.Errorf("usage: velo issue unlink <KEY-N> <KEY-M>")
 	}
+	if err := positional(args, 2, "velo issue unlink <KEY-N> <KEY-M>"); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("issue unlink", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
@@ -718,7 +770,7 @@ func runIssueUnlink(args []string) error {
 		return err
 	}
 	if _, err := newAPIClient(*u, *tok).UnlinkIssues(args[1], args[2]); err != nil {
-		return err
+		return notFound(err, "issue "+args[1]+" or "+args[2], findIssue)
 	}
 	fmt.Printf("Unlinked %s and %s\n", args[1], args[2])
 	return nil
@@ -728,6 +780,9 @@ func runIssueDelete(args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: velo issue delete <KEY-N>")
 	}
+	if err := positional(args, 1, "velo issue delete <KEY-N>"); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("issue delete", flag.ContinueOnError)
 	u := fs.String("url", "", "Velo server URL")
 	tok := fs.String("token", "", "API token")
@@ -735,7 +790,7 @@ func runIssueDelete(args []string) error {
 		return err
 	}
 	if err := newAPIClient(*u, *tok).DeleteIssue(args[1]); err != nil {
-		return err
+		return issueNotFound(err, args[1])
 	}
 	fmt.Printf("Deleted %s\n", args[1])
 	return nil
@@ -744,6 +799,9 @@ func runIssueDelete(args []string) error {
 func runIssueComment(args []string) error {
 	if len(args) < 3 {
 		return fmt.Errorf("usage: velo issue comment <KEY-N> <BODY>")
+	}
+	if err := positional(args, 1, "velo issue comment <KEY-N> <BODY>"); err != nil {
+		return err
 	}
 	ref := args[1]
 	body := args[2]
@@ -755,7 +813,7 @@ func runIssueComment(args []string) error {
 	}
 	cm, err := newAPIClient(*u, *tok).AddComment(ref, body)
 	if err != nil {
-		return err
+		return issueNotFound(err, ref)
 	}
 	fmt.Printf("Added comment on %s by %s\n", ref, cm.AuthorName)
 	return nil
@@ -830,7 +888,13 @@ func runMCP(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return mcp.ServeStdio(os.Stdin, os.Stdout, newAPIClient(*u, *tok), *allowDelete)
+	cfg := client.LoadConfig(*u, *tok)
+	if cfg.Token == "" {
+		// Still start: a client may only list the tools. stdout is the
+		// protocol, so the hint goes to stderr.
+		fmt.Fprintln(os.Stderr, "velo mcp has no API token, so every tool call will be refused: run velo login --url <URL> --token <velo_...> once, pass --token, or set VELO_TOKEN (make a token in the web UI under Settings → API & MCP)")
+	}
+	return mcp.ServeStdio(os.Stdin, os.Stdout, client.New(cfg.URL, cfg.Token), *allowDelete)
 }
 
 func valueOrDash(s string) string {
