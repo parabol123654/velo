@@ -83,7 +83,7 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if p, err := s.store.GetProject(in.ProjectRef); err == nil {
+	if p, err := s.store.ResolveProject(in.ProjectRef); err == nil {
 		if err := checkProject(r, p.ID); err != nil {
 			writeErr(w, err)
 			return
