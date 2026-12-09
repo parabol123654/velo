@@ -11,8 +11,6 @@ import {
   Moon,
   Monitor,
   LogOut,
-  MessageSquare,
-  GitBranch,
   Trash2,
   Filter,
   Bookmark,
@@ -43,14 +41,12 @@ import { NewIssueModal } from './components/NewIssueModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { DueBadge } from './components/DueBadge';
+import { BoardCard, BoardCardActions, ISSUE_DRAG_TYPE } from './components/BoardCard';
 import { Glyph, isFaded, issueGlyph, stateGlyph } from './components/Glyph';
 import { applyEvent, LiveEvent } from './live';
 import { dropPosition } from './board';
+import { localToday } from './due';
 import { applyTheme, loadTheme, saveTheme, systemQuery, Theme } from './theme';
-
-// Cards carry their identifier under this type, so text dragged in from
-// elsewhere is not taken for an issue.
-const ISSUE_DRAG_TYPE = 'application/x-velo-issue';
 
 // Where a card sits on the board: the fields a drag changes.
 type CardPlace = Pick<Issue, 'state_id' | 'state_name' | 'state_category' | 'state_color' | 'position'>;
@@ -536,6 +532,19 @@ export function App() {
     focusedIdx,
   ]);
 
+  // Board cards get one stable actions object, so memo can skip the cards a
+  // live event did not change; it calls the latest handlers (set below).
+  const cardHandlers = useRef<BoardCardActions | null>(null);
+  const cardActions = useMemo<BoardCardActions>(
+    () => ({
+      open: (ident) => cardHandlers.current?.open(ident),
+      focus: (id) => cardHandlers.current?.focus(id),
+      keys: (e, iss) => cardHandlers.current?.keys(e, iss),
+      drop: (ident, stateId, target) => cardHandlers.current?.drop(ident, stateId, target),
+    }),
+    []
+  );
+
   if (booting) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg text-muted t-body">
@@ -755,6 +764,14 @@ export function App() {
     }
   };
 
+  // Set during render (safe while the app uses no transitions or deferred
+  // values: no render is thrown away); cards call it only from events.
+  cardHandlers.current = {
+    open: (ident) => setSelectedIssueRef(ident),
+    focus: (id) => setFocusedIdx(navIssues.findIndex((n) => n.id === id)),
+    keys: (e, iss) => cardKeys(e, iss, true),
+    drop: (ident, stateId, target) => void handleDropOnColumn(ident, stateId, target),
+  };
 
   const handleCreateCycle = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -771,6 +788,8 @@ export function App() {
     setCycleEnd('');
     await loadWorkspace(activeKey);
   };
+
+  const today = localToday(); // read on every render, as the cards were before memo
 
   return (
     <div className="h-screen flex bg-bg text-fg overflow-hidden">
@@ -1144,80 +1163,16 @@ export function App() {
                         </div>
 
                         <div className="flex-1 overflow-y-auto px-2 pt-1 pb-2 space-y-2">
-                          {colIssues.map((iss) => {
-                            const prio = getPriorityMeta(iss.priority);
-                            const faded = isFaded(iss);
-                            const focused = navIssues[focusedIdx]?.id === iss.id;
-                            return (
-                              <div
-                                key={iss.id}
-                                data-issue-id={iss.id}
-                                role="button"
-                                tabIndex={0}
-                                aria-label={`${iss.identifier} ${iss.title}`}
-                                aria-keyshortcuts="Enter Space Shift+ArrowLeft Shift+ArrowRight"
-                                onFocus={() => setFocusedIdx(navIssues.findIndex((n) => n.id === iss.id))}
-                                onKeyDown={(e) => cardKeys(e, iss, true)}
-                                draggable
-                                onDragStart={(e) => {
-                                  e.dataTransfer.setData(ISSUE_DRAG_TYPE, iss.identifier);
-                                  e.dataTransfer.setData('text/plain', iss.identifier); // for drops outside Velo
-                                }}
-                                onDragOver={(e) => e.preventDefault()}
-                                onDrop={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  const ident = e.dataTransfer.getData(ISSUE_DRAG_TYPE);
-                                  if (ident && ident !== iss.identifier) {
-                                    void handleDropOnColumn(ident, st.id, iss.identifier);
-                                  }
-                                }}
-                                onClick={() => setSelectedIssueRef(iss.identifier)}
-                                className={`group p-3 rounded-lg cursor-pointer hover:bg-raised ${
-                                  focused ? 'bg-raised' : 'bg-surface'
-                                }`}
-                              >
-                                <div className="t-meta mb-1">{iss.identifier}</div>
-                                <div className={`t-body mb-2 ${faded ? 'text-dim' : 'text-fg'}`}>{iss.title}</div>
-                                <div className="flex items-center gap-x-3 gap-y-1 flex-wrap t-meta">
-                                  {issueGlyph(iss) === 'blocked' ? (
-                                    <span title="Blocked by an unfinished issue" className="inline-flex items-center gap-1">
-                                      <Glyph kind="blocked" />
-                                      Blocked
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1">
-                                      <Glyph kind={issueGlyph(iss)} />
-                                      {iss.state_name}
-                                    </span>
-                                  )}
-                                  {iss.priority > 0 && <span>{prio.short}</span>}
-                                  {iss.labels.map((lb) => (
-                                    <span
-                                      key={lb.id}
-                                      className={`px-1.5 rounded text-fg ${focused ? 'bg-surface' : 'bg-raised group-hover:bg-surface'}`}
-                                    >
-                                      {lb.name}
-                                    </span>
-                                  ))}
-                                  {iss.sub_issue_count > 0 && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <GitBranch className="w-3 h-3" />
-                                      {iss.sub_issue_done_count}/{iss.sub_issue_count}
-                                    </span>
-                                  )}
-                                  {iss.comment_count > 0 && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <MessageSquare className="w-3 h-3" />
-                                      {iss.comment_count}
-                                    </span>
-                                  )}
-                                  <DueBadge issue={iss} />
-                                  {iss.assignee_name && <span className="ml-auto">{iss.assignee_name}</span>}
-                                </div>
-                              </div>
-                            );
-                          })}
+                          {colIssues.map((iss) => (
+                            <BoardCard
+                              key={iss.id}
+                              iss={iss}
+                              stateId={st.id}
+                              focused={navIssues[focusedIdx]?.id === iss.id}
+                              today={today}
+                              actions={cardActions}
+                            />
+                          ))}
                         </div>
                       </div>
                     );
