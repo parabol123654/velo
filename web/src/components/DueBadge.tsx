@@ -4,9 +4,11 @@ import { Glyph } from './Glyph';
 
 // DueBadge shows an issue's due date as text (#5). Overdue is said in words,
 // with the "waiting" glyph (it waits on someone), never by color.
-export function DueBadge({ issue }: { issue: Pick<Issue, 'due_date' | 'state_category'> }) {
+// today, when given, is the date to compare with (a memoized board card gets it
+// as a prop, so it re-renders when the day turns over).
+export function DueBadge({ issue, today }: { issue: Pick<Issue, 'due_date' | 'state_category'>; today?: string }) {
   if (!issue.due_date) return null;
-  const overdue = isOverdue(issue);
+  const overdue = isOverdue(issue, today);
   return (
     <span
       aria-label={`Due ${issue.due_date}${overdue ? ', overdue' : ''}`}

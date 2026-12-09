@@ -41,16 +41,17 @@ describe('global CSS', () => {
     expect(t).not.toMatch(/:focus(-visible)?\s*\{[^}]*outline:\s*(none|0)/);
   });
 
-  it('embeds Be Vietnam Pro at 300/400/500 only, and the font files are real TTFs', async () => {
+  it('embeds Be Vietnam Pro at 300/400/500 only, and the font files are real woff2 (gap 31)', async () => {
     const t = await css();
     const faces: string[] = t.match(/@font-face\s*\{[^}]*\}/g) ?? [];
     expect(faces).toHaveLength(3);
     const weights = faces.map((f) => f.match(/font-weight:\s*(\d+)/)?.[1]).sort();
     expect(weights).toEqual(['300', '400', '500']);
     for (const f of faces) {
+      expect(f).toMatch(/format\('woff2'\)/);
       const src = f.match(/url\('\/fonts\/([^']+)'\)/)![1];
       const bytes = await read(`../public/fonts/${src}`);
-      expect(Array.from(bytes.subarray(0, 4)), src).toEqual([0, 1, 0, 0]);
+      expect(text(bytes.subarray(0, 4)), src).toBe('wOF2');
       expect(bytes.length).toBeGreaterThan(10_000);
     }
     expect(text(await read('../public/fonts/OFL.txt'))).toMatch(/SIL OPEN FONT LICENSE/i);

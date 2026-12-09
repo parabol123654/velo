@@ -9,21 +9,21 @@
   font-weight: 300;
   font-style: normal;
   font-display: swap;
-  src: url('/fonts/BeVietnamPro-Light.ttf') format('truetype');
+  src: url('/fonts/BeVietnamPro-Light.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Be Vietnam Pro';
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  src: url('/fonts/BeVietnamPro-Regular.ttf') format('truetype');
+  src: url('/fonts/BeVietnamPro-Regular.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Be Vietnam Pro';
   font-weight: 500;
   font-style: normal;
   font-display: swap;
-  src: url('/fonts/BeVietnamPro-Medium.ttf') format('truetype');
+  src: url('/fonts/BeVietnamPro-Medium.woff2') format('woff2');
 }
 
 /* Grayscale tokens: R, G and B differ by at most 3 in every value (the
