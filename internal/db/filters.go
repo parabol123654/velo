@@ -27,7 +27,7 @@ func checkSavedFilter(name, query string) (string, string, error) {
 
 // nameTaken reports whether userID has another filter named name in any case.
 // SQLite's NOCASE folds ASCII only, so "Lỗi" and "LỖI" are compared here.
-func nameTaken(tx *sql.Tx, userID, exceptID, name string) error {
+func nameTaken(tx querier, userID, exceptID, name string) error {
 	rows, err := tx.Query(`SELECT name FROM saved_filters WHERE user_id = ? AND id != ?`, userID, exceptID)
 	if err != nil {
 		return err

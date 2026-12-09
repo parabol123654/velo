@@ -44,7 +44,7 @@ func linkAttachments(ex execer, actorID, issueID string, texts ...string) error 
 // that issue; the others are deleted, and their storage names are returned so
 // the caller can remove the files after the commit. Never moving across
 // projects keeps a link quoted elsewhere from granting another project access.
-func releaseAttachments(tx *sql.Tx, projectID, issueScope string, args ...any) ([]string, error) {
+func releaseAttachments(tx querier, projectID, issueScope string, args ...any) ([]string, error) {
 	rows, err := tx.Query(`SELECT id, storage_name FROM attachments
 		WHERE issue_id IN (SELECT id FROM issues WHERE `+issueScope+`)`, args...)
 	if err != nil {

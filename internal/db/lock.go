@@ -82,7 +82,7 @@ func LockDataDir(dir string) (interface{ Close() error }, error) {
 // the database's path is still the one opened and still an SQLite database.
 func (s *Store) Ping(ctx context.Context) error {
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&n); err != nil {
+	if err := s.raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&n); err != nil {
 		return err
 	}
 	if s.file == nil {

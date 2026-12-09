@@ -40,7 +40,8 @@ var (
 )
 
 type Store struct {
-	db *sql.DB
+	db  conn    // where queries go: the database, or one transaction (inTx)
+	raw *sql.DB // the database itself, for what only it can do
 	// path and file are the database file as opened, for Ping: an open
 	// connection keeps reading a file removed or replaced under it.
 	path string
@@ -90,7 +91,7 @@ func Open(dbPath string) (*Store, error) {
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 
-	s := &Store{db: sqlDB}
+	s := &Store{db: dbConn{sqlDB}, raw: sqlDB}
 	if err := s.migrate(); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate sqlite: %w", err)
@@ -138,7 +139,7 @@ func backupFrom(dsn, out string) error {
 	}
 	defer sqlDB.Close()
 	sqlDB.SetMaxOpenConns(1)
-	return (&Store{db: sqlDB}).BackupTo(out)
+	return (&Store{db: dbConn{sqlDB}, raw: sqlDB}).BackupTo(out)
 }
 
 // BackupTo writes a consistent, compacted copy of the database to path
@@ -153,11 +154,11 @@ func (s *Store) BackupTo(path string) error {
 }
 
 func (s *Store) Close() error {
-	return s.db.Close()
+	return s.raw.Close()
 }
 
 func (s *Store) DB() *sql.DB {
-	return s.db
+	return s.raw
 }
 
 func newID() string {
@@ -492,7 +493,7 @@ INSERT INTO issues_fts(issues_fts) VALUES ('rebuild');
 // the file while the server runs, and only one of them should rebuild.
 func (s *Store) migrateSearch() error {
 	ctx := context.Background()
-	conn, err := s.db.Conn(ctx)
+	conn, err := s.raw.Conn(ctx)
 	if err != nil {
 		return err
 	}
