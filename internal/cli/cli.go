@@ -72,7 +72,7 @@ func run(args []string) error {
 	case "import":
 		return runImport(args[1:])
 	case "version", "-v", "--version":
-		fmt.Printf("velo %s\n", version.Version)
+		fmt.Fprintf(stdout, "velo %s\n", version.Version)
 		return nil
 	case "help", "-h", "--help":
 		printUsage()
@@ -84,7 +84,7 @@ func run(args []string) error {
 }
 
 func printUsage() {
-	fmt.Print(`Velo — Zero-bloat, local-first issue tracker for developers & AI agents
+	fmt.Fprint(stdout, `Velo — Zero-bloat, local-first issue tracker for developers & AI agents
 
 Usage:
   velo serve [--addr :8080] [--data ./data]     Start Web UI, REST API & SSE server
@@ -180,11 +180,11 @@ func runServe(args []string) error {
 		displayURL = "http://" + displayURL
 	}
 
-	fmt.Printf("⚡ Velo %s running at %s\n", version.Version, displayURL)
-	fmt.Printf("   Data directory : %s\n", *dataDir)
-	fmt.Printf("   MCP command    : velo mcp\n")
+	fmt.Fprintf(stdout, "⚡ Velo %s running at %s\n", version.Version, displayURL)
+	fmt.Fprintf(stdout, "   Data directory : %s\n", *dataDir)
+	fmt.Fprintf(stdout, "   MCP command    : velo mcp\n")
 	if *ghSecret != "" {
-		fmt.Printf("   GitHub webhook : %s/api/webhooks/github\n", displayURL)
+		fmt.Fprintf(stdout, "   GitHub webhook : %s/api/webhooks/github\n", displayURL)
 	}
 
 	errCh := make(chan error, 1)
@@ -202,7 +202,7 @@ func runServe(args []string) error {
 	case err := <-errCh:
 		return err
 	case <-sigCh:
-		fmt.Println("\nShutting down Velo...")
+		fmt.Fprintln(stdout, "\nShutting down Velo...")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return httpSrv.Shutdown(ctx)
@@ -244,7 +244,7 @@ func runLogin(args []string) error {
 			return reachErr(*u, err)
 		}
 		return saveNewToken(strings.TrimSpace(*u), session, func(path string) {
-			fmt.Printf("Logged in to %s as %s <%s> with a new API token; saved to %s\n", strings.TrimSpace(*u), who.Name, who.Email, path)
+			fmt.Fprintf(stdout, "Logged in to %s as %s <%s> with a new API token; saved to %s\n", strings.TrimSpace(*u), who.Name, who.Email, path)
 		})
 	case strings.TrimSpace(*tok) == "":
 		return fmt.Errorf("give --token <velo_...> (make one in the web UI under Settings → API & MCP) or --email to sign in with a password")
@@ -267,7 +267,7 @@ func runLogin(args []string) error {
 	if err := client.SaveConfig(cfg); err != nil {
 		return err
 	}
-	fmt.Printf("Logged in to %s as %s <%s>; saved to %s\n", cfg.URL, who.Name, who.Email, client.ConfigPath())
+	fmt.Fprintf(stdout, "Logged in to %s as %s <%s>; saved to %s\n", cfg.URL, who.Name, who.Email, client.ConfigPath())
 	return nil
 }
 
@@ -299,7 +299,7 @@ func runSetup(args []string) error {
 		return reachErr(url, err)
 	}
 	return saveNewToken(url, session, func(path string) {
-		fmt.Printf("Set up %s: admin %s <%s>, with an API token saved to %s\n", url, who.Name, who.Email, path)
+		fmt.Fprintf(stdout, "Set up %s: admin %s <%s>, with an API token saved to %s\n", url, who.Name, who.Email, path)
 	})
 }
 
@@ -340,7 +340,7 @@ func saveNewToken(url, session string, done func(path string)) error {
 	sc := client.New(url, session)
 	defer func() {
 		if err := sc.Logout(); err != nil {
-			fmt.Fprintf(os.Stderr, "could not end the sign-in session used to make the token (%v); it expires by itself in 30 days\n", err)
+			fmt.Fprintf(Stderr, "could not end the sign-in session used to make the token (%v); it expires by itself in 30 days\n", err)
 		}
 	}()
 	name := "velo CLI"
@@ -389,10 +389,10 @@ func runProject(args []string) error {
 			fmt.Println(string(b))
 			return nil
 		}
-		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "KEY\tNAME\tOPEN\tTOTAL")
 		for _, p := range projects {
-			fmt.Fprintf(tw, "%s\t%s\t%d\t%d\n", p.Key, p.Name, p.OpenIssueCount, p.IssueCount)
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%d\n", p.Key, cell(p.Name), p.OpenIssueCount, p.IssueCount)
 		}
 		return tw.Flush()
 	}
@@ -423,7 +423,7 @@ func runProject(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Created project %s (%s)\n", p.Name, p.Key)
+		fmt.Fprintf(stdout, "Created project %s (%s)\n", p.Name, p.Key)
 		return nil
 	}
 	switch args[0] {
@@ -448,21 +448,21 @@ func runProject(args []string) error {
 		if *asJSON {
 			return printJSON(b)
 		}
-		fmt.Printf("%s — %s\n", b.Project.Key, b.Project.Name)
+		fmt.Fprintf(stdout, "%s — %s\n", b.Project.Key, b.Project.Name)
 		if b.Project.Description != "" {
-			fmt.Println(b.Project.Description)
+			fmt.Fprintln(stdout, b.Project.Description)
 		}
-		fmt.Println("\nStates:")
+		fmt.Fprintln(stdout, "\nStates:")
 		for _, st := range b.States {
-			fmt.Printf("  %s (%s)\n", st.Name, st.Category)
+			fmt.Fprintf(stdout, "  %s (%s)\n", st.Name, st.Category)
 		}
-		fmt.Println("\nLabels:")
+		fmt.Fprintln(stdout, "\nLabels:")
 		for _, lb := range b.Labels {
-			fmt.Printf("  %s %s\n", lb.Name, lb.Color)
+			fmt.Fprintf(stdout, "  %s %s\n", lb.Name, lb.Color)
 		}
-		fmt.Println("\nCycles:")
+		fmt.Fprintln(stdout, "\nCycles:")
 		for _, cy := range b.Cycles {
-			fmt.Printf("  %s [%s] %s → %s\n", cy.Name, cy.Status, valueOrDash(cy.StartDate), valueOrDash(cy.EndDate))
+			fmt.Fprintf(stdout, "  %s [%s] %s → %s\n", cy.Name, cy.Status, valueOrDash(cy.StartDate), valueOrDash(cy.EndDate))
 		}
 		return nil
 
@@ -505,9 +505,9 @@ func runProject(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Imported project %s (%s)\n", p.Name, p.Key)
+		fmt.Fprintf(stdout, "Imported project %s (%s)\n", p.Name, p.Key)
 		for _, u := range p.Unassigned {
-			fmt.Printf("Left unassigned (no enabled user has that email): %s\n", u)
+			fmt.Fprintf(stdout, "Left unassigned (no enabled user has that email): %s\n", u)
 		}
 		return nil
 	}
@@ -599,14 +599,14 @@ func runIssueList(args []string) error {
 		fmt.Println(string(b))
 		return nil
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tSTATE\tPRIORITY\tASSIGNEE\tTITLE")
 	for _, it := range issues {
 		assignee := it.AssigneeName
 		if assignee == "" {
 			assignee = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Identifier, it.StateName, priorityName(it.Priority), assignee, it.Title)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Identifier, cell(it.StateName), priorityName(it.Priority), cell(assignee), cell(it.Title))
 	}
 	return tw.Flush()
 }
@@ -636,37 +636,37 @@ func runIssueShow(args []string) error {
 		return nil
 	}
 	it := d.Issue
-	fmt.Printf("%s — %s\n", it.Identifier, it.Title)
-	fmt.Printf("State: %s | Priority: %s | Assignee: %s\n", it.StateName, priorityName(it.Priority), valueOrDash(it.AssigneeName))
+	fmt.Fprintf(stdout, "%s — %s\n", it.Identifier, it.Title)
+	fmt.Fprintf(stdout, "State: %s | Priority: %s | Assignee: %s\n", it.StateName, priorityName(it.Priority), valueOrDash(it.AssigneeName))
 	if it.DueDate != "" {
-		fmt.Printf("Due: %s\n", it.DueDate)
+		fmt.Fprintf(stdout, "Due: %s\n", it.DueDate)
 	}
 	if it.Description != "" {
-		fmt.Printf("\n%s\n", it.Description)
+		fmt.Fprintf(stdout, "\n%s\n", it.Description)
 	}
 	if it.BlockedByCount > 0 {
-		fmt.Printf("Blocked by %d unfinished issue(s)\n", it.BlockedByCount)
+		fmt.Fprintf(stdout, "Blocked by %d unfinished issue(s)\n", it.BlockedByCount)
 	}
 	if len(it.Links) > 0 {
-		fmt.Println("\nLinks:")
+		fmt.Fprintln(stdout, "\nLinks:")
 		for _, l := range it.Links {
-			fmt.Printf("  %s %s [%s] %s\n", strings.ReplaceAll(l.Kind, "_", " "), l.Issue.Identifier, l.Issue.StateName, l.Issue.Title)
+			fmt.Fprintf(stdout, "  %s %s [%s] %s\n", strings.ReplaceAll(l.Kind, "_", " "), l.Issue.Identifier, l.Issue.StateName, l.Issue.Title)
 		}
 	}
 	if len(it.SubIssues) > 0 {
-		fmt.Println("\nSub-issues:")
+		fmt.Fprintln(stdout, "\nSub-issues:")
 		for _, sub := range it.SubIssues {
-			fmt.Printf("  - [%s] %s: %s\n", sub.StateName, sub.Identifier, sub.Title)
+			fmt.Fprintf(stdout, "  - [%s] %s: %s\n", sub.StateName, sub.Identifier, sub.Title)
 		}
 	}
 	if len(d.Comments) > 0 {
-		fmt.Println("\nComments:")
+		fmt.Fprintln(stdout, "\nComments:")
 		for _, cm := range d.Comments {
-			fmt.Printf("  @%s%s (%s): %s\n", cm.AuthorName, viaSuffix(cm.Via), cm.CreatedAt.Format("2006-01-02 15:04"), cm.Body)
+			fmt.Fprintf(stdout, "  @%s%s (%s): %s\n", cm.AuthorName, viaSuffix(cm.Via), cm.CreatedAt.Format("2006-01-02 15:04"), cm.Body)
 		}
 	}
 	if len(d.Activities) > 0 {
-		fmt.Println("\nActivity:")
+		fmt.Fprintln(stdout, "\nActivity:")
 		for _, a := range d.Activities {
 			line := a.Action
 			switch {
@@ -683,7 +683,7 @@ func runIssueShow(args []string) error {
 			case a.Field != "":
 				line = fmt.Sprintf("%s: %s → %s", a.Field, valueOrDash(a.OldValue), valueOrDash(a.NewValue))
 			}
-			fmt.Printf("  %s @%s%s %s\n", a.CreatedAt.Format("2006-01-02 15:04"), a.ActorName, viaSuffix(a.Via), line)
+			fmt.Fprintf(stdout, "  %s @%s%s %s\n", a.CreatedAt.Format("2006-01-02 15:04"), a.ActorName, viaSuffix(a.Via), line)
 		}
 	}
 	return nil
@@ -727,7 +727,7 @@ func runIssueCreate(args []string) error {
 	if *asJSON {
 		return printJSON(iss)
 	}
-	fmt.Printf("Created %s: %s [%s]\n", iss.Identifier, iss.Title, iss.StateName)
+	fmt.Fprintf(stdout, "Created %s: %s [%s]\n", iss.Identifier, iss.Title, iss.StateName)
 	return nil
 }
 
@@ -793,7 +793,7 @@ func runIssueUpdate(args []string) error {
 	if *asJSON {
 		return printJSON(iss)
 	}
-	fmt.Printf("Updated %s -> State: %s | Priority: %s | Assignee: %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), valueOrDash(iss.AssigneeName))
+	fmt.Fprintf(stdout, "Updated %s -> State: %s | Priority: %s | Assignee: %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), valueOrDash(iss.AssigneeName))
 	return nil
 }
 
@@ -815,10 +815,10 @@ func runIssueNext(args []string) error {
 		return printJSON(iss) // null when nothing is waiting
 	}
 	if iss == nil {
-		fmt.Println("No issue is waiting.")
+		fmt.Fprintln(stdout, "No issue is waiting.")
 		return nil
 	}
-	fmt.Printf("%s [%s, %s] %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), iss.Title)
+	fmt.Fprintf(stdout, "%s [%s, %s] %s\n", iss.Identifier, iss.StateName, priorityName(iss.Priority), iss.Title)
 	return nil
 }
 
@@ -843,7 +843,7 @@ func runIssueClaim(args []string) error {
 	if *asJSON {
 		return printJSON(iss)
 	}
-	fmt.Printf("Claimed %s -> %s, assigned to %s\n", iss.Identifier, iss.StateName, iss.AssigneeName)
+	fmt.Fprintf(stdout, "Claimed %s -> %s, assigned to %s\n", iss.Identifier, iss.StateName, iss.AssigneeName)
 	return nil
 }
 
@@ -871,7 +871,7 @@ func runIssueCheck(args []string) error {
 	if *asJSON {
 		return printJSON(iss)
 	}
-	fmt.Println(iss.Description)
+	fmt.Fprintln(stdout, iss.Description)
 	return nil
 }
 
@@ -891,7 +891,7 @@ func runIssueLink(args []string) error {
 	if _, err := newAPIClient(*u, *tok).LinkIssues(args[1], args[2], args[3]); err != nil {
 		return notFound(err, "issue "+args[1]+" or "+args[3], findIssue)
 	}
-	fmt.Printf("Linked: %s %s %s\n", args[1], args[2], args[3])
+	fmt.Fprintf(stdout, "Linked: %s %s %s\n", args[1], args[2], args[3])
 	return nil
 }
 
@@ -911,7 +911,7 @@ func runIssueUnlink(args []string) error {
 	if _, err := newAPIClient(*u, *tok).UnlinkIssues(args[1], args[2]); err != nil {
 		return notFound(err, "issue "+args[1]+" or "+args[2], findIssue)
 	}
-	fmt.Printf("Unlinked %s and %s\n", args[1], args[2])
+	fmt.Fprintf(stdout, "Unlinked %s and %s\n", args[1], args[2])
 	return nil
 }
 
@@ -931,7 +931,7 @@ func runIssueDelete(args []string) error {
 	if err := newAPIClient(*u, *tok).DeleteIssue(args[1]); err != nil {
 		return issueNotFound(err, args[1])
 	}
-	fmt.Printf("Deleted %s\n", args[1])
+	fmt.Fprintf(stdout, "Deleted %s\n", args[1])
 	return nil
 }
 
@@ -963,7 +963,7 @@ func runIssueComment(args []string) error {
 	if *asJSON {
 		return printJSON(cm)
 	}
-	fmt.Printf("Added comment on %s by %s\n", ref, cm.AuthorName)
+	fmt.Fprintf(stdout, "Added comment on %s by %s\n", ref, cm.AuthorName)
 	return nil
 }
 
@@ -994,10 +994,10 @@ func runSearch(args []string) error {
 		}
 		return printJSON(hits)
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tSTATE\tPRIORITY\tTITLE")
 	for _, it := range hits {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Identifier, it.StateName, priorityName(it.Priority), it.Title)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Identifier, cell(it.StateName), priorityName(it.Priority), cell(it.Title))
 	}
 	return tw.Flush()
 }
@@ -1021,7 +1021,7 @@ func runInbox(args []string) error {
 	if *asJSON {
 		return printJSON(list)
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "WHEN\tISSUE\tWHO\tWHAT\tTITLE")
 	for _, n := range list.Notifications {
 		what := inboxVerbs[n.Kind]
@@ -1031,12 +1031,12 @@ func runInbox(args []string) error {
 		if n.ReadAt == nil {
 			what += " *"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n.CreatedAt.Local().Format("2006-01-02 15:04"), n.Identifier, n.ActorName, what, n.Title)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n.CreatedAt.Local().Format("2006-01-02 15:04"), n.Identifier, cell(n.ActorName), cell(what), cell(n.Title))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	fmt.Printf("%d unread\n", list.UnreadCount)
+	fmt.Fprintf(stdout, "%d unread\n", list.UnreadCount)
 	return nil
 }
 
@@ -1052,7 +1052,7 @@ func runMCP(args []string) error {
 	if cfg.Token == "" {
 		// Still start: a client may only list the tools. stdout is the
 		// protocol, so the hint goes to stderr.
-		fmt.Fprintln(os.Stderr, "velo mcp has no API token, so every tool call will be refused: run velo login --url <URL> --token <velo_...> once, pass --token, or set VELO_TOKEN (make a token in the web UI under Settings → API & MCP)")
+		fmt.Fprintln(Stderr, "velo mcp has no API token, so every tool call will be refused: run velo login --url <URL> --token <velo_...> once, pass --token, or set VELO_TOKEN (make a token in the web UI under Settings → API & MCP)")
 	}
 	return mcp.ServeStdio(os.Stdin, os.Stdout, client.New(cfg.URL, cfg.Token), *allowDelete)
 }
@@ -1119,7 +1119,7 @@ func runLabel(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Created label %s (%s)\n", lb.Name, lb.Color)
+	fmt.Fprintf(stdout, "Created label %s (%s)\n", lb.Name, lb.Color)
 	return nil
 }
 
@@ -1145,7 +1145,7 @@ func runCycle(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Created cycle %s [%s]\n", cy.Name, cy.Status)
+	fmt.Fprintf(stdout, "Created cycle %s [%s]\n", cy.Name, cy.Status)
 	return nil
 }
 
@@ -1188,7 +1188,7 @@ func runCycleUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Updated cycle %s [%s] %s → %s\n", cy.Name, cy.Status, valueOrDash(cy.StartDate), valueOrDash(cy.EndDate))
+	fmt.Fprintf(stdout, "Updated cycle %s [%s] %s → %s\n", cy.Name, cy.Status, valueOrDash(cy.StartDate), valueOrDash(cy.EndDate))
 	return nil
 }
 
@@ -1210,14 +1210,14 @@ func runUsers(args []string) error {
 	if *asJSON {
 		return printJSON(users)
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "EMAIL\tNAME\tROLE\tSTATUS")
 	for _, usr := range users {
 		status := "active"
 		if usr.DisabledAt != nil {
 			status = "disabled"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", usr.Email, usr.Name, usr.Role, status)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", cell(usr.Email), cell(usr.Name), usr.Role, status)
 	}
 	return tw.Flush()
 }
@@ -1239,7 +1239,7 @@ func runBackup(args []string) error {
 	if err := db.Backup(dbPath, out); err != nil {
 		return err
 	}
-	fmt.Printf("Backed up %s to %s (uploads are files in %s; copy that folder too)\n",
+	fmt.Fprintf(stdout, "Backed up %s to %s (uploads are files in %s; copy that folder too)\n",
 		dbPath, out, filepath.Join(*dataDir, "uploads"))
 	return nil
 }
@@ -1271,22 +1271,22 @@ func runUploads(args []string) error {
 	rep, err := st.PruneUploads(filepath.Join(*dataDir, "uploads"), *apply)
 	if rep != nil {
 		for _, f := range rep.Files {
-			fmt.Printf("%-8s %10d  %s\n", f.Reason, f.Bytes, f.Name)
+			fmt.Fprintf(stdout, "%-8s %10d  %s\n", f.Reason, f.Bytes, f.Name)
 		}
 	}
 	if err != nil {
 		if *apply && rep != nil {
-			fmt.Printf("Deleted %d files (%d bytes) before the error.\n", len(rep.Files), rep.Bytes)
+			fmt.Fprintf(stdout, "Deleted %d files (%d bytes) before the error.\n", len(rep.Files), rep.Bytes)
 		}
 		return err
 	}
 	switch {
 	case len(rep.Files) == 0:
-		fmt.Println("Nothing to prune.")
+		fmt.Fprintln(stdout, "Nothing to prune.")
 	case *apply:
-		fmt.Printf("Deleted %d files (%d bytes).\n", len(rep.Files), rep.Bytes)
+		fmt.Fprintf(stdout, "Deleted %d files (%d bytes).\n", len(rep.Files), rep.Bytes)
 	default:
-		fmt.Printf("%d files (%d bytes) would be deleted. Run again with --apply to delete them.\n", len(rep.Files), rep.Bytes)
+		fmt.Fprintf(stdout, "%d files (%d bytes) would be deleted. Run again with --apply to delete them.\n", len(rep.Files), rep.Bytes)
 	}
 	return nil
 }
@@ -1328,10 +1328,11 @@ func runAgent(args []string) error {
 	if *label != "" {
 		who = "label " + *label
 	}
-	fmt.Fprintf(os.Stderr, "velo agent: watching %s for issues with %s (Ctrl+C to stop)\n", cfg.URL, who)
+	fmt.Fprintf(Stderr, "velo agent: watching %s for issues with %s (Ctrl+C to stop)\n", cfg.URL, who)
 	return agent.Run(ctx, client.New(cfg.URL, cfg.Token), agent.Config{
 		Project: *project, Label: *label, Cmd: argv, Dir: *dir,
 		Timeout: *timeout, Poll: *poll, Once: *once, DryRun: *dryRun,
 		URL: cfg.URL, Token: cfg.Token,
-	}, os.Stderr)
+		Output: os.Stderr, // the operator's own command: its colors stay
+	}, Stderr)
 }
