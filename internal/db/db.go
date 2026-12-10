@@ -129,8 +129,133 @@ func fileURI(path string) string {
 // file read-only and never runs migrate, so a CLI newer than the running
 // server leaves the server's schema alone (SPEC.md, Invariant 3).
 func Backup(dbPath, out string) error {
-	return backupFrom(fileURI(dbPath)+"?mode=ro&_pragma=busy_timeout(5000)", out)
+	dsn := fileURI(dbPath) + "?mode=ro&_pragma=busy_timeout(5000)"
+	// Read the source first, so an error about the output (a missing
+	// directory, say) is never taken for one about the source.
+	err := probe(dsn)
+	if err == nil {
+		return backupFrom(dsn, out)
+	}
+	var se *sqlite.Error
+	if !errors.As(err, &se) {
+		return fmt.Errorf("cannot read %s: %w", dbPath, err)
+	}
+	cantInit := se.Code() == sqliteReadonlyDirectory || se.Code() == sqliteReadonlyCantInit
+	if !cantInit && se.Code()&0xff != 14 { // SQLITE_CANTOPEN: the same, with a velo.db-wal there
+		return fmt.Errorf("cannot read %s: %w", dbPath, err)
+	}
+	// A read-only connection to a WAL database needs velo.db-shm, and this
+	// user cannot create it (Known gap 17). Read the file alone instead,
+	// holding a read lock on velo.lock so no velo serve can start meanwhile
+	// (it must lock that file first). A velo.db-wal holding changes means the
+	// file is not complete, so that is refused; and any change to the three
+	// files during the copy deletes it, in case the lock could not be had.
+	dir := filepath.Dir(dbPath)
+	if !cantInit {
+		if _, statErr := os.Stat(dbPath + "-wal"); statErr != nil {
+			return fmt.Errorf("cannot read %s (check this user may read it): %w", dbPath, err) // not for want of velo.db-shm
+		}
+	}
+	unlock, err := shareDataDirLock(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	before := fileStates(dbPath)
+	if before[1].size > 0 {
+		return fmt.Errorf("cannot read %s: this user cannot write %s to make velo.db-shm, and velo.db-wal holds changes not yet in velo.db (is velo serve running?); run velo backup as the user that runs the server", dbPath, dir)
+	}
+	if err := backupFrom(fileURI(dbPath)+"?mode=ro&immutable=1", out); err != nil {
+		return err
+	}
+	afterImmutableCopy(dbPath)
+	if fileStates(dbPath) != before {
+		_ = os.Remove(out)
+		return fmt.Errorf("%s changed during the backup (a velo serve started), so the copy was deleted; run velo backup again with the server stopped, or as the user that runs the server", dbPath)
+	}
+	return nil
 }
+
+// shareDataDirLock takes a read lock on <dir>/velo.lock, which LockDataDir
+// needs exclusively, so velo serve cannot start until unlock. A running
+// server holds it, so that is an error naming it. Without a velo.lock (made
+// by older versions or none yet) or one this user cannot read, it locks
+// nothing: Backup's before/after check still applies.
+func shareDataDirLock(dir string) (unlock func(), err error) {
+	path := filepath.Join(dir, "velo.lock")
+	nothing := func() {}
+	if _, err := os.Stat(path); err != nil {
+		return nothing, nil
+	}
+	sqlDB, err := sql.Open("sqlite", fileURI(path)+"?mode=ro&_pragma=busy_timeout(0)")
+	if err != nil {
+		return nothing, nil
+	}
+	ctx := context.Background()
+	conn, err := sqlDB.Conn(ctx)
+	if err == nil {
+		if _, err = conn.ExecContext(ctx, `BEGIN`); err == nil {
+			var n int
+			if err = conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&n); err != nil {
+				_, _ = conn.ExecContext(ctx, `ROLLBACK`)
+			}
+		}
+	}
+	if err != nil {
+		if conn != nil {
+			_ = conn.Close()
+		}
+		_ = sqlDB.Close()
+		var se *sqlite.Error
+		if errors.As(err, &se) && se.Code()&0xff == 5 { // SQLITE_BUSY: velo serve holds it
+			return nil, fmt.Errorf("velo serve is running on %s, and this user cannot write that directory to read the database alongside it; run velo backup as the user that runs the server, or stop the server", dir)
+		}
+		return nothing, nil
+	}
+	return func() {
+		_, _ = conn.ExecContext(ctx, `ROLLBACK`)
+		_ = conn.Close()
+		_ = sqlDB.Close()
+	}, nil
+}
+
+// probe opens dsn and reads the schema, without touching any other file.
+func probe(dsn string) error {
+	sqlDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("open sqlite: %w", err)
+	}
+	defer sqlDB.Close()
+	var v int
+	return sqlDB.QueryRow(`PRAGMA schema_version`).Scan(&v)
+}
+
+type dbFileState struct {
+	exists      bool
+	size, mtime int64
+}
+
+// fileStates describes the database and its -wal and -shm files.
+func fileStates(dbPath string) [3]dbFileState {
+	var out [3]dbFileState
+	for i, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		if fi, err := os.Stat(p); err == nil {
+			out[i] = dbFileState{true, fi.Size(), fi.ModTime().UnixNano()}
+		}
+	}
+	return out
+}
+
+// afterImmutableCopy lets a test change the file during a backup.
+var afterImmutableCopy = func(string) {}
+
+// A read-only connection could not make the -shm file a WAL database needs:
+// SQLITE_READONLY_DIRECTORY (the directory is not writable) or
+// SQLITE_READONLY_CANTINIT.
+const (
+	sqliteReadonlyCantInit  = 8 | 5<<8
+	sqliteReadonlyDirectory = 8 | 6<<8
+)
 
 func backupFrom(dsn, out string) error {
 	sqlDB, err := sql.Open("sqlite", dsn)
