@@ -368,7 +368,11 @@ func (s *Store) GetUserByAPIToken(rawToken string) (*User, *APIToken, error) {
 	}
 	t.UserID = u.ID
 	t.ProjectIDs = splitIDs(projectIDs)
-	_, _ = s.db.Exec(`UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?`, nowUTC(), h)
+	// Bookkeeping, skipped while an import runs: the write would hold the
+	// main connection, and every read behind it, for importBusyMS (gap 34).
+	if !s.importing() {
+		_, _ = s.db.Exec(`UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?`, nowUTC(), h)
+	}
 	return &u, &t, nil
 }
 

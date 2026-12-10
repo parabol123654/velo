@@ -192,6 +192,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, db.ErrForbidden):
 		status = http.StatusForbidden
+	case db.IsBusy(err):
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the database is busy with a large import; try again shortly"})
+		return
 	default:
 		// The message may hold database or library details: log it, do not send it.
 		log.Printf("internal error: %v", err)

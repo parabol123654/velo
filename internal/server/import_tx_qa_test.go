@@ -120,8 +120,18 @@ func TestQAImportTxConcurrentHTTP(t *testing.T) {
 		wg.Add(3)
 		go func() {
 			defer wg.Done()
-			if c, b, err := qaTxCall("POST", ts.URL+"/api/issues", member, fmt.Sprintf(`{"project_ref":"DEV","title":"during %d"}`, i)); err != nil || c != http.StatusCreated {
-				report("create issue: %d %s %v", c, b, err)
+			// A write that meets a running import gets a 503 and writes
+			// nothing (gap 34); send it again, as the CLI and MCP do.
+			for {
+				c, b, err := qaTxCall("POST", ts.URL+"/api/issues", member, fmt.Sprintf(`{"project_ref":"DEV","title":"during %d"}`, i))
+				if err == nil && c == http.StatusServiceUnavailable && ctx.Err() == nil {
+					time.Sleep(50 * time.Millisecond)
+					continue
+				}
+				if err != nil || c != http.StatusCreated {
+					report("create issue: %d %s %v", c, b, err)
+				}
+				break
 			}
 		}()
 		go func() {
@@ -161,6 +171,10 @@ func TestQAImportTxConcurrentHTTP(t *testing.T) {
 		if c != http.StatusOK || !strings.Contains(b, fmt.Sprintf(`"issue_count":%d`, n)) {
 			t.Errorf("%s: %d %s", k, c, b)
 		}
+	}
+	// The resent creates wrote each issue once: a 503 wrote nothing.
+	if c, b := call(t, "GET", ts.URL+"/api/projects/DEV", member, ""); c != http.StatusOK || !strings.Contains(b, `"issue_count":8`) {
+		t.Errorf("DEV after the creates: %d %s", c, b)
 	}
 	if c, b := call(t, "GET", ts.URL+"/api/notifications", member, ""); c != http.StatusOK || strings.Contains(b, `"kind"`) {
 		t.Errorf("member's inbox after the imports: %d %s", c, b)

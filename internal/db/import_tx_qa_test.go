@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -370,25 +369,12 @@ func TestQAImportTxFailureKeepsUpload(t *testing.T) {
 	}
 }
 
-// qaTxWaitForWaiters spins until n more queries wait for the connection than
-// before, so the test knows they are queued behind the import.
-func qaTxWaitForWaiters(st *Store, before int64, n int64, giveUp <-chan struct{}) bool {
-	for st.raw.Stats().WaitCount < before+n {
-		select {
-		case <-giveUp:
-			return false
-		default:
-			runtime.Gosched()
-		}
-	}
-	return true
-}
-
-// While an import runs, other writers and readers wait and then succeed: a
-// project create and a second import of the same key get a conflict, a
-// reader never sees the project half made, an issue in another project is
-// created with the right number, and a backup from another process works
-// and holds none of the import.
+// While a long import runs (gap 34), other writes fail soon as busy (a 503)
+// instead of holding every read, a second import of the same key waits for
+// it and gets a conflict, a reader never sees the project half made, a
+// backup from another process works and holds none of the import, and
+// afterwards a create of the same key conflicts and an issue in another
+// project is created with the right number.
 func TestQAImportTxConcurrent(t *testing.T) {
 	st, path := qaTxStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
@@ -443,7 +429,6 @@ func TestQAImportTxConcurrent(t *testing.T) {
 	case <-giveUp:
 		t.Fatal("the import never reached the hook")
 	}
-	waits := st.raw.Stats().WaitCount
 	go func() {
 		_, err := st.CreateProject("BIG", "Racer", "")
 		results <- result{"create same key", err}
@@ -473,15 +458,18 @@ func TestQAImportTxConcurrent(t *testing.T) {
 		}
 		results <- result{"reader", err}
 	}()
-	if !qaTxWaitForWaiters(st, waits, 4, giveUp) {
-		t.Fatal("the other queries never queued behind the import")
-	}
+	// Let the second import queue behind the first and the writes give up.
+	time.Sleep(500 * time.Millisecond)
 	close(release)
 	for range 5 {
 		select {
 		case r := <-results:
 			switch r.name {
-			case "create same key", "second import":
+			case "create same key", "issue elsewhere":
+				if !IsBusy(r.err) {
+					t.Errorf("%s during the import: want busy, got %v", r.name, r.err)
+				}
+			case "second import":
 				if !errors.Is(r.err, ErrConflict) {
 					t.Errorf("%s: want a conflict, got %v", r.name, r.err)
 				}
@@ -500,6 +488,12 @@ func TestQAImportTxConcurrent(t *testing.T) {
 	p, err := st.GetProject("BIG")
 	if err != nil || p.Name != "Big BIG" || p.IssueCount != n {
 		t.Fatalf("BIG = %+v %v", p, err)
+	}
+	if _, err := st.CreateProject("BIG", "Racer", ""); !errors.Is(err, ErrConflict) {
+		t.Errorf("create same key after the import: want a conflict, got %v", err)
+	}
+	if iss, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "KEEP", Title: "after"}); err != nil || iss.Identifier != "KEEP-1" {
+		t.Errorf("issue elsewhere after the import: %+v %v", iss, err)
 	}
 	// The backup taken during the import holds the database as it was.
 	bk, err := Open(backupPath)
@@ -529,7 +523,9 @@ func TestQAImportTxConcurrent(t *testing.T) {
 }
 
 // Many imports, of distinct and of equal keys, at once with other writes:
-// each key is imported once and completely, the others get a conflict.
+// each key is imported once and completely, the others get a conflict. A
+// write that meets a running import may be refused as busy (gap 34); those
+// that succeed are numbered without gaps.
 func TestQAImportTxParallelImports(t *testing.T) {
 	st, _ := qaTxStore(t)
 	admin, _ := st.CreateFirstAdmin("admin@velo.local", "Admin", "secret123")
@@ -573,12 +569,16 @@ func TestQAImportTxParallelImports(t *testing.T) {
 			t.Errorf("%s = %+v %v", k, p, err)
 		}
 	}
+	made := 0
 	for i, err := range created {
-		if err != nil {
+		switch {
+		case err == nil:
+			made++
+		case !IsBusy(err):
 			t.Errorf("issue %d in KEEP: %v", i, err)
 		}
 	}
-	if p, _ := st.GetProject("KEEP"); p.IssueCount != 10 || p.IssueSeq != 10 {
+	if p, _ := st.GetProject("KEEP"); p.IssueCount != made || p.IssueSeq != made {
 		t.Errorf("KEEP = %+v", p)
 	}
 	if got := qaTxCount(t, st, "projects"); got != 4 {
