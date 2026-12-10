@@ -1,5 +1,5 @@
 # Stage 1: Build Frontend SPA (on the build machine: the output is the same for every platform)
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web-builder
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -7,7 +7,7 @@ COPY web/ ./
 RUN npm run build
 
 # Stage 2: Build Pure-Go Static Binary (No CGO), cross-compiled for the target platform
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:7092ef53ed1c692a612acc4547cd4f7779deff8936f5e12bd0da12e61fc06b95 AS go-builder
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -o /out/velo ./cmd/velo
 
 # Stage 3: Minimal Runtime
-FROM alpine:3.21
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 LABEL org.opencontainers.image.source=https://github.com/parabol123654/velo
 LABEL org.opencontainers.image.description="Velo: a self-hosted issue tracker for small teams and their coding agents"
 LABEL org.opencontainers.image.licenses=MIT

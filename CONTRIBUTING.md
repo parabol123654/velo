@@ -26,7 +26,7 @@ For UI work, run `./velo serve` and `cd web && npm run dev` side by side. The de
 Run these before opening a pull request. CI runs the same targets from the Makefile, and also checks that the build changes no tracked file, the frontmatter in `.claude/agents/` and `.claude/skills/`, commit messages, and the `## Dependencies` section of the PR (see below).
 
 ```bash
-make check   # build the UI and binary, go vet, gofmt, Go tests, web tests (Vitest)
+make check   # build the UI and binary, go vet, gofmt, pinned actions and images, Go tests, web tests (Vitest)
 make race    # go test -race; needs a C compiler; CI runs it in the race job
 ```
 
@@ -39,6 +39,7 @@ Every change comes with a test that would fail without it. Bug fixes start with 
 - **All writes go through the HTTP API.** The CLI and MCP server call the API instead of opening the database, so every change reaches open browsers over SSE. A new mutation needs a `hub.Broadcast` call and, if the board shows it, handling in `web/src/live.ts`.
 - **Schema changes are additive.** An older database must open in the new version; add an idempotent step to `migrate()` and a test for it.
 - **New dependencies need a reason.** Say under `## Dependencies` in the PR why the standard library or existing code is not enough. CI fails while that section is empty and `go.mod` or `web/package.json` changed.
+- **Pin what CI and the image build run.** A workflow `uses:` names a full commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`), and each Dockerfile `FROM` names a digest (`alpine:3.21@sha256:...`), so a moved tag cannot change a build. `make check` refuses anything else. To update one, look up the new value (`gh api repos/<owner>/<action>/commits/<tag> --jq .sha`, `docker buildx imagetools inspect <image>:<tag>`, whose top `Digest:` covers every platform) and change the tag comment with it.
 - **Keep the diff on topic.** No drive-by reformatting or renames in a feature PR.
 
 ## Pull requests
