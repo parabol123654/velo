@@ -73,6 +73,8 @@ export function IssueDrawer({
   // so each change must not go to the server.
   const [dueDraft, setDueDraft] = useState<string | null>(null);
   const dueSending = useRef<string | null>(null); // the date a save is sending now
+  const [startDraft, setStartDraft] = useState<string | null>(null);
+  const startSending = useRef<string | null>(null);
   const [subTitle, setSubTitle] = useState('');
   const [commentBody, setCommentBody] = useState('');
   const [editingComment, setEditingComment] = useState<string | null>(null);
@@ -142,6 +144,8 @@ export function IssueDrawer({
     setEditingDesc(false);
     setDueDraft(null);
     dueSending.current = null;
+    setStartDraft(null);
+    startSending.current = null;
     setChecklistError('');
     setLinkError(''); // an alert: it would be read out again on the next issue
     setMetaError('');
@@ -191,27 +195,30 @@ export function IssueDrawer({
   // The draft stays in the field until the save is done, and stays there if
   // it fails, so the date typed is neither replaced by the old one meanwhile
   // nor lost.
-  const saveDue = async () => {
-    const d = dueDraft;
+  const saveDate = async (key: 'start_date' | 'due_date') => {
+    const [d, setDraft, sending] =
+      key === 'due_date' ? [dueDraft, setDueDraft, dueSending] : [startDraft, setStartDraft, startSending];
     if (d === null) return;
-    if (d === (issue.due_date ?? '')) {
-      setDueDraft(null);
+    if (d === (issue[key] ?? '')) {
+      setDraft(null);
       return;
     }
-    if (dueSending.current === d) return; // Enter, then blur: already on its way
+    if (sending.current === d) return; // Enter, then blur: already on its way
     const ref = openRef.current;
-    dueSending.current = d;
+    sending.current = d;
     setWriteError(''); // cleared first, so the same refusal again is announced again
     try {
-      await patchField({ due_date: d });
+      await patchField({ [key]: d });
     } catch (err) {
       if (openRef.current === ref) setWriteError(err instanceof Error ? err.message : String(err));
       return;
     } finally {
-      if (dueSending.current === d) dueSending.current = null;
+      if (sending.current === d) sending.current = null;
     }
-    if (openRef.current === ref) setDueDraft((cur) => (cur === d ? null : cur));
+    if (openRef.current === ref) setDraft((cur) => (cur === d ? null : cur));
   };
+  const saveDue = () => saveDate('due_date');
+  const saveStart = () => saveDate('start_date');
 
   // report runs a change and shows why the server refused it, unless another
   // issue was opened meanwhile. It says whether the change went through.
@@ -513,6 +520,25 @@ export function IssueDrawer({
               ))}
             </select>
 
+            <label htmlFor="issue-start-date" className="t-meta">
+              Start date
+            </label>
+            <input
+              id="issue-start-date"
+              type="date"
+              value={startDraft ?? issue.start_date ?? ''}
+              max={issue.due_date || undefined}
+              onChange={(e) => setStartDraft(e.target.value)}
+              onBlur={() => void saveStart()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void saveStart();
+                }
+              }}
+              className={field}
+            />
+
             <label htmlFor="issue-due-date" className="t-meta">
               Due date
             </label>
@@ -521,6 +547,7 @@ export function IssueDrawer({
                 id="issue-due-date"
                 type="date"
                 value={dueDraft ?? issue.due_date ?? ''}
+                min={issue.start_date || undefined}
                 onChange={(e) => setDueDraft(e.target.value)}
                 onBlur={() => void saveDue()}
                 onKeyDown={(e) => {

@@ -241,13 +241,13 @@ func TestQAUnknownArgsMessageExact(t *testing.T) {
 		}
 	}
 	want := `unknown arguments "Alpha", "mid", "zeta" for update_issue; valid arguments: ` +
-		`assignee, cycle, description, due_date, labels, parent, priority, ref, state, title`
+		`assignee, cycle, description, due_date, labels, parent, priority, ref, start_date, state, title`
 	if first != want {
 		t.Errorf("message\n got %q\nwant %q", first, want)
 	}
 	r := qaUAServe(t, e.api, true, qaUACall(2, "create_issue", `{"project":"VELO","title":"T","prio":1}`))[0]
 	want = `unknown argument "prio" for create_issue; valid arguments: ` +
-		`assignee, cycle, description, due_date, labels, parent, priority, project, state, title`
+		`assignee, cycle, description, due_date, labels, parent, priority, project, start_date, state, title`
 	if r.text() != want {
 		t.Errorf("message\n got %q\nwant %q", r.text(), want)
 	}
@@ -317,12 +317,12 @@ func TestQAUnknownArgsEveryDocumentedArgument(t *testing.T) {
 	createArgs := map[string]any{
 		"project": "VELO", "title": "Full", "description": "d", "state": "In Progress",
 		"priority": 3, "parent": "VELO-1", "assignee": "me", "cycle": "C1",
-		"due_date": "2030-01-02", "labels": []string{"bug"},
+		"start_date": "2030-01-01", "due_date": "2030-01-02", "labels": []string{"bug"},
 	}
 	updateArgs := map[string]any{
 		"ref": "VELO-2", "title": "Upd", "description": "dd", "state": "Done",
 		"priority": 1, "parent": "VELO-1", "assignee": "agent@velo.dev", "cycle": "C1",
-		"due_date": "2031-02-03", "labels": []string{"bug"},
+		"start_date": "2031-02-01", "due_date": "2031-02-03", "labels": []string{"bug"},
 	}
 	nullArgs := map[string]any{"ref": "VELO-1"}
 	// The test covers exactly the schema's properties, so a new property

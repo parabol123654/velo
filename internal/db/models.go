@@ -130,7 +130,8 @@ type Issue struct {
 	CreatorName       string         `json:"creator_name"`
 	CycleID           string         `json:"cycle_id,omitempty"`
 	CycleName         string         `json:"cycle_name,omitempty"`
-	DueDate           string         `json:"due_date,omitempty"` // YYYY-MM-DD, "" for none
+	StartDate         string         `json:"start_date,omitempty"` // YYYY-MM-DD, "" for none
+	DueDate           string         `json:"due_date,omitempty"`   // YYYY-MM-DD, "" for none
 	Position          float64        `json:"position"`
 	Labels            []Label        `json:"labels"`
 	SubIssueCount     int            `json:"sub_issue_count"`
@@ -188,7 +189,8 @@ type CreateIssueInput struct {
 	Priority    int      `json:"priority"`
 	AssigneeID  string   `json:"assignee_id,omitempty"`
 	CycleID     string   `json:"cycle_id,omitempty"`
-	DueDate     string   `json:"due_date,omitempty"` // YYYY-MM-DD
+	StartDate   string   `json:"start_date,omitempty"` // YYYY-MM-DD, no later than DueDate
+	DueDate     string   `json:"due_date,omitempty"`   // YYYY-MM-DD
 	LabelIDs    []string `json:"label_ids,omitempty"`
 
 	// number, when set, is the issue's number instead of the next one. Only
@@ -259,7 +261,8 @@ type UpdateIssueInput struct {
 	Priority    *int      `json:"priority,omitempty"`
 	AssigneeID  *string   `json:"assignee_id,omitempty"`
 	CycleID     *string   `json:"cycle_id,omitempty"`
-	DueDate     *string   `json:"due_date,omitempty"` // YYYY-MM-DD, "" clears it
+	StartDate   *string   `json:"start_date,omitempty"` // YYYY-MM-DD, "" clears it
+	DueDate     *string   `json:"due_date,omitempty"`   // YYYY-MM-DD, "" clears it
 	ParentID    *string   `json:"parent_id,omitempty"`
 	Position    *float64  `json:"position,omitempty"`
 	LabelIDs    *[]string `json:"label_ids,omitempty"`
@@ -297,6 +300,7 @@ type ExportIssue struct {
 	StateCat    string          `json:"state_category"`
 	Priority    int             `json:"priority"`
 	CycleName   string          `json:"cycle_name,omitempty"`
+	StartDate   string          `json:"start_date,omitempty"`
 	DueDate     string          `json:"due_date,omitempty"`
 	Assignee    string          `json:"assignee,omitempty"` // email of the assignee
 	Labels      []string        `json:"labels,omitempty"`
