@@ -262,7 +262,7 @@ func checkKnownArgs(name string, args map[string]any) error {
 // checkUpdateIssueTypes refuses update_issue arguments of the wrong JSON type,
 // which strArg would turn into text ("42", "map[]") and strSliceArg would drop.
 func checkUpdateIssueTypes(args map[string]any) error {
-	for _, k := range []string{"title", "description", "state", "parent", "assignee", "cycle", "due_date"} {
+	for _, k := range []string{"title", "description", "state", "parent", "assignee", "cycle", "start_date", "due_date"} {
 		if v := args[k]; v != nil {
 			if _, ok := v.(string); !ok {
 				return fmt.Errorf("%s must be a string, got %v", k, v)
@@ -387,6 +387,7 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 			Priority:    prio,
 			AssigneeID:  strArg(args, "assignee"),
 			CycleID:     strArg(args, "cycle"),
+			StartDate:   strArg(args, "start_date"),
 			DueDate:     strArg(args, "due_date"),
 			LabelIDs:    strSliceArg(args, "labels"),
 		})
@@ -431,6 +432,10 @@ func dispatchTool(api *client.Client, name string, args map[string]any) (string,
 		if args["cycle"] != nil {
 			s := strArg(args, "cycle")
 			patch.CycleID = &s
+		}
+		if args["start_date"] != nil {
+			s := strArg(args, "start_date")
+			patch.StartDate = &s
 		}
 		if args["due_date"] != nil {
 			s := strArg(args, "due_date")
@@ -719,6 +724,7 @@ func toolList() []map[string]any {
 					"parent":      map[string]any{"type": "string", "description": "Optional parent issue identifier (e.g. DEV-1) to create a sub-issue"},
 					"assignee":    map[string]any{"type": "string", "description": "Optional assignee email, or \"me\""},
 					"cycle":       map[string]any{"type": "string", "description": "Optional cycle name"},
+					"start_date":  map[string]any{"type": "string", "description": "Optional start date, YYYY-MM-DD, no later than due_date (shown on the Timeline)"},
 					"due_date":    map[string]any{"type": "string", "description": "Optional due date, YYYY-MM-DD"},
 					"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Label names such as bug, feature; they must already exist in the project (create_label), otherwise the call fails"},
 				},
@@ -728,7 +734,7 @@ func toolList() []map[string]any {
 		},
 		{
 			"name":        "update_issue",
-			"description": "Update an existing issue's workflow state (e.g. 'In Progress', 'In Review', 'Done'), priority, title, description, assignee, cycle, due date, parent, or labels. Omit a field or pass null to keep it; pass an empty string to clear assignee, cycle, due date or parent.",
+			"description": "Update an existing issue's workflow state (e.g. 'In Progress', 'In Review', 'Done'), priority, title, description, assignee, cycle, start or due date, parent, or labels. Omit a field or pass null to keep it; pass an empty string to clear assignee, cycle, start date, due date or parent.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -740,6 +746,7 @@ func toolList() []map[string]any {
 					"parent":      map[string]any{"type": "string", "description": "Parent identifier (e.g. DEV-1)"},
 					"assignee":    map[string]any{"type": "string", "description": "User email or \"me\""},
 					"cycle":       map[string]any{"type": "string", "description": "Cycle name"},
+					"start_date":  map[string]any{"type": "string", "description": "Start date YYYY-MM-DD, no later than the due date"},
 					"due_date":    map[string]any{"type": "string", "description": "Due date YYYY-MM-DD"},
 					"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Full list of label names (replaces current labels); each must already exist in the project"},
 				},

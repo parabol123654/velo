@@ -54,7 +54,7 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 	if in.Priority < 0 || in.Priority > 4 {
 		return nil, fmt.Errorf("%w: priority must be between 0 and 4", ErrValidation)
 	}
-	if err := checkDueDate(in.DueDate); err != nil {
+	if err := checkDates(in.StartDate, in.DueDate); err != nil {
 		return nil, err
 	}
 
@@ -132,10 +132,10 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 	_, err = tx.Exec(`
 		INSERT INTO issues (
 			id, project_id, number, identifier, parent_id, title, description,
-			state_id, priority, assignee_id, creator_id, cycle_id, due_date, position, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			state_id, priority, assignee_id, creator_id, cycle_id, start_date, due_date, position, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		issueID, proj.ID, seq, ident, nullStr(parentID), title, in.Description,
-		stateID, in.Priority, nullStr(assigneeID), actorID, nullStr(cycleID), nullStr(in.DueDate), pos, now, now,
+		stateID, in.Priority, nullStr(assigneeID), actorID, nullStr(cycleID), nullStr(in.StartDate), nullStr(in.DueDate), pos, now, now,
 	)
 	if err != nil {
 		return nil, err
@@ -180,12 +180,29 @@ func (s *Store) CreateIssue(actorID string, in CreateIssueInput) (*Issue, error)
 var today = func() string { return time.Now().Format(time.DateOnly) }
 
 // checkDueDate accepts "" (no due date) or a real date written YYYY-MM-DD.
-func checkDueDate(d string) error {
+func checkDueDate(d string) error { return checkDate("due_date", d) }
+
+func checkDate(field, d string) error {
 	if d == "" {
 		return nil
 	}
 	if t, err := time.Parse(time.DateOnly, d); err != nil || t.Format(time.DateOnly) != d {
-		return fmt.Errorf("%w: due_date must be a date written YYYY-MM-DD, got %q", ErrValidation, d)
+		return fmt.Errorf("%w: %s must be a date written YYYY-MM-DD, got %q", ErrValidation, field, d)
+	}
+	return nil
+}
+
+// checkDates checks an issue's start and due dates: each "" or a date, and
+// the start no later than the due date when both are set.
+func checkDates(start, due string) error {
+	if err := checkDate("start_date", start); err != nil {
+		return err
+	}
+	if err := checkDueDate(due); err != nil {
+		return err
+	}
+	if start != "" && due != "" && start > due {
+		return fmt.Errorf("%w: start_date %s is after due_date %s", ErrValidation, start, due)
 	}
 	return nil
 }
@@ -206,7 +223,7 @@ SELECT
 	COALESCE(i.assignee_id, ''), COALESCE(au.name, ''),
 	i.creator_id, cu.name,
 	COALESCE(i.cycle_id, ''), COALESCE(cy.name, ''),
-	COALESCE(i.due_date, ''),
+	COALESCE(i.start_date, ''), COALESCE(i.due_date, ''),
 	i.position,
 	(SELECT COUNT(*) FROM issues sub WHERE sub.parent_id = i.id) AS sub_count,
 	(SELECT COUNT(*) FROM issues sub JOIN workflow_states sws ON sws.id = sub.state_id WHERE sub.parent_id = i.id AND sws.category = 'completed') AS sub_done_count,
@@ -233,7 +250,7 @@ func scanIssue(scanner interface{ Scan(dest ...any) error }) (Issue, error) {
 		&it.AssigneeID, &it.AssigneeName,
 		&it.CreatorID, &it.CreatorName,
 		&it.CycleID, &it.CycleName,
-		&it.DueDate,
+		&it.StartDate, &it.DueDate,
 		&it.Position,
 		&it.SubIssueCount, &it.SubIssueDoneCount, &it.CommentCount, &it.BlockedByCount,
 		&it.CreatedAt, &it.UpdatedAt,
@@ -684,15 +701,25 @@ func (s *Store) applyIssuePatch(tx querier, actorID string, cur *Issue, patch Up
 		}
 	}
 
-	dueDate := cur.DueDate
+	startDate, dueDate := cur.StartDate, cur.DueDate
+	if patch.StartDate != nil {
+		startDate = *patch.StartDate
+	}
 	if patch.DueDate != nil {
-		if err := checkDueDate(*patch.DueDate); err != nil {
-			return err
-		}
-		if err := logActivity("due_date", cur.DueDate, *patch.DueDate); err != nil {
-			return err
-		}
 		dueDate = *patch.DueDate
+	}
+	if err := checkDates(startDate, dueDate); err != nil {
+		return err
+	}
+	if patch.StartDate != nil {
+		if err := logActivity("start_date", cur.StartDate, startDate); err != nil {
+			return err
+		}
+	}
+	if patch.DueDate != nil {
+		if err := logActivity("due_date", cur.DueDate, dueDate); err != nil {
+			return err
+		}
 	}
 
 	parentID := cur.ParentID
@@ -739,9 +766,9 @@ func (s *Store) applyIssuePatch(tx querier, actorID string, cur *Issue, patch Up
 	_, err = tx.Exec(`
 		UPDATE issues
 		SET title = ?, description = ?, state_id = ?, priority = ?, assignee_id = ?,
-		    cycle_id = ?, due_date = ?, parent_id = ?, position = ?, updated_at = ?
+		    cycle_id = ?, start_date = ?, due_date = ?, parent_id = ?, position = ?, updated_at = ?
 		WHERE id = ?
-	`, title, desc, stateID, prio, nullStr(assigneeID), nullStr(cycleID), nullStr(dueDate), nullStr(parentID), pos, now, cur.ID)
+	`, title, desc, stateID, prio, nullStr(assigneeID), nullStr(cycleID), nullStr(startDate), nullStr(dueDate), nullStr(parentID), pos, now, cur.ID)
 	if err != nil {
 		return err
 	}

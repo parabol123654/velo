@@ -94,6 +94,7 @@ export interface Issue {
   creator_name: string;
   cycle_id?: string;
   cycle_name?: string;
+  start_date?: string; // YYYY-MM-DD, no later than due_date
   due_date?: string; // YYYY-MM-DD
   position: number;
   labels: Label[];
@@ -446,7 +447,7 @@ export function describeActivity(ac: Pick<Activity, 'action' | 'field' | 'old_va
     const old = ac.old_value ?? '';
     return old.includes(' ') ? `unlinked: ${old.replace('_', ' ')}` : `removed the link to ${old}`;
   }
-  const field = ac.field === 'due_date' ? 'due date' : ac.field;
+  const field = ac.field === 'due_date' ? 'due date' : ac.field === 'start_date' ? 'start date' : ac.field;
   return `changed ${field} from "${ac.old_value || 'none'}" to "${ac.new_value || 'none'}"`;
 }
 

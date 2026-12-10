@@ -76,6 +76,7 @@ func (s *Store) ExportProjectJSON(projectRef string) (*ExportBundle, error) {
 			StateCat:    it.StateCategory,
 			Priority:    it.Priority,
 			CycleName:   it.CycleName,
+			StartDate:   it.StartDate,
 			DueDate:     it.DueDate,
 			Assignee:    emails[it.AssigneeID],
 			Labels:      lbNames,
@@ -207,7 +208,7 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (*ImportedP
 		if ei.Number > maxIssueNumber {
 			return nil, fmt.Errorf("%w: issue %s has number %d; it must be at most %d", ErrValidation, ei.Identifier, ei.Number, maxIssueNumber)
 		}
-		if err := checkDueDate(ei.DueDate); err != nil {
+		if err := checkDates(ei.StartDate, ei.DueDate); err != nil {
 			return nil, fmt.Errorf("issue %s: %w", ei.Identifier, err)
 		}
 	}
@@ -479,6 +480,7 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (*ImportedP
 				Priority:    ei.Priority,
 				AssigneeID:  assigneeID,
 				CycleID:     cycleByName[foldKey(ei.CycleName)],
+				StartDate:   ei.StartDate,
 				DueDate:     ei.DueDate,
 				LabelIDs:    labelIDs,
 			}
