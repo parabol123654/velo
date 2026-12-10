@@ -1,0 +1,22 @@
+# Keeps the pinned actions (SHA) and base images (digest) current: a weekly PR
+# per ecosystem, with commit messages that pass CI's "type: summary" check.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      images:
+        patterns: ["*"]
