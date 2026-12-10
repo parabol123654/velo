@@ -172,7 +172,7 @@ Older versions kept uploads after their issue was deleted. `./velo uploads prune
 ## Development
 
 ```bash
-make check                  # what CI runs: build, vet, gofmt, Go and web tests
+make check                  # what CI runs: build, vet, gofmt, pinned actions and images, Go and web tests
 make race                   # go test -race (needs a C compiler)
 cd web && npm run dev       # UI on :5173, proxies /api to a running ./velo serve on :8080
 ```

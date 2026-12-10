@@ -27,6 +27,10 @@ check: build
 	@# New files count too, before they are committed (tracked files deleted from the tree do not).
 	@unformatted="$$(gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go' | while read -r f; do [ -f "$$f" ] && echo "$$f"; done))"; \
 	if [ -n "$$unformatted" ]; then echo "Run gofmt -w on:"; echo "$$unformatted"; exit 1; fi
+	@# Actions run at a commit, images at a digest: a moved tag cannot change what CI and releases run.
+	@test -f Dockerfile || { echo "The pin check reads ./Dockerfile, which is missing"; exit 1; }
+	@unpinned="$$(grep -nE '^[[:space:]-]*uses:' .github/workflows/*.y*ml | grep -vE 'uses: [^ ]+@[0-9a-f]{40}( |$$)'; grep -niHE '^[[:space:]]*FROM[[:space:]]' Dockerfile | grep -v '@sha256:[0-9a-f]\{64\}')"; \
+	if [ -n "$$unpinned" ]; then echo "Pin these by commit SHA (actions) or digest (images):"; echo "$$unpinned"; exit 1; fi
 	CGO_ENABLED=0 go test ./...
 	cd web && npm test
 
