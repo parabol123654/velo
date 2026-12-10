@@ -237,5 +237,7 @@ describe('Markdown remote images (QA)', () => {
       assertSafe(c, url);
       cleanup();
     }
-  });
+    // 1,500 renders take about 2 s alone, and passed the default 5 s limit
+    // while make check or make race loaded the machine.
+  }, 30_000);
 });
