@@ -1,5 +1,7 @@
 # Keeps the pinned actions (SHA) and base images (digest) current: a weekly PR
 # per ecosystem, with commit messages that pass CI's "type: summary" check.
+# Major versions are left to a person (an action's major changes its inputs;
+# node's odd majors are not LTS), so only minor, patch and digest updates come.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,6 +10,9 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       actions:
         patterns: ["*"]
@@ -17,6 +22,9 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       images:
         patterns: ["*"]
