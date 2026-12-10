@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"modernc.org/sqlite"
@@ -42,6 +43,14 @@ var (
 type Store struct {
 	db  conn    // where queries go: the database, or one transaction (inTx)
 	raw *sql.DB // the database itself, for what only it can do
+	// long is a second connection to the same file for imports, whose one
+	// transaction can take minutes: on raw it would hold up every request.
+	// WAL lets raw read meanwhile (Known gap 34). nil: imports use raw.
+	long *sql.DB
+	// imports counts the imports running on long. While any runs, a write
+	// on raw fails at once as IsBusy (importBusyMS): waiting would hold raw,
+	// the only main connection, and every read queued behind it. Shared by Store copies.
+	imports *importGate
 	// path and file are the database file as opened, for Ping: an open
 	// connection keeps reading a file removed or replaced under it.
 	path string
@@ -83,7 +92,11 @@ func Open(dbPath string) (*Store, error) {
 	}
 
 	dsn := fileURI(dbPath) +
-		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
+		// BEGIN IMMEDIATE: a transaction takes the write lock first, so with
+		// two connections (see Store.long) it waits busy_timeout for the
+		// other's; a deferred one that read first would fail at once.
+		"&_txlock=immediate"
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -108,6 +121,16 @@ func Open(dbPath string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("open sqlite: %s is not writable: %w", dbPath, err)
 	}
+	// The second connection for imports, with the same pragmas.
+	long, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	long.SetMaxOpenConns(1)
+	long.SetMaxIdleConns(1)
+	s.long = long
+	s.imports = &importGate{}
 	s.path = dbPath
 	// From a handle, so on Windows the file's identity is read now, not at
 	// the first Ping.
@@ -279,7 +302,68 @@ func (s *Store) BackupTo(path string) error {
 }
 
 func (s *Store) Close() error {
+	if s.long != nil {
+		_ = s.long.Close()
+	}
 	return s.raw.Close()
+}
+
+// importBusyMS is how long a write on raw waits for a running import: not
+// at all, since even a short wait holds raw, and every read behind it.
+const importBusyMS = 0
+
+// importGate counts running imports; see Store.imports.
+type importGate struct {
+	mu sync.Mutex
+	n  int
+}
+
+// beginImport runs before an import starts on long, and the func it returns
+// after it ends: the first sets raw's busy_timeout to importBusyMS, the
+// last back to 5000.
+func (s *Store) beginImport() (end func()) {
+	g := s.imports
+	if g == nil || s.long == nil {
+		return func() {}
+	}
+	g.mu.Lock()
+	if g.n++; g.n == 1 {
+		_, _ = s.raw.Exec(fmt.Sprintf(`PRAGMA busy_timeout = %d`, importBusyMS))
+	}
+	g.mu.Unlock()
+	return func() {
+		g.mu.Lock()
+		if g.n--; g.n == 0 {
+			_, _ = s.raw.Exec(`PRAGMA busy_timeout = 5000`)
+		}
+		g.mu.Unlock()
+	}
+}
+
+// importing reports whether an import runs now.
+func (s *Store) importing() bool {
+	g := s.imports
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.n > 0
+}
+
+// longDB is the connection for long transactions (imports).
+func (s *Store) longDB() *sql.DB {
+	if s.long != nil {
+		return s.long
+	}
+	return s.raw
+}
+
+// IsBusy reports an error from a write that waited busy_timeout for another
+// connection's transaction, such as a long import: worth retrying shortly.
+func IsBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == 5 // SQLITE_BUSY
 }
 
 func (s *Store) DB() *sql.DB {
