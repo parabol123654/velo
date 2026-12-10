@@ -6,6 +6,7 @@ import {
   List,
   Inbox,
   Timer,
+  GanttChart,
   Settings,
   Sun,
   Moon,
@@ -36,6 +37,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CommandPalette } from './components/CommandPalette';
 import { IssueDrawer } from './components/IssueDrawer';
 import { CyclesView } from './components/CyclesView';
+import { TimelineView } from './components/TimelineView';
 import { InboxView } from './components/InboxView';
 import { NewIssueModal } from './components/NewIssueModal';
 import { NewProjectModal } from './components/NewProjectModal';
@@ -60,7 +62,7 @@ const placeOf = (i: CardPlace): CardPlace => ({
 // The drags of one card still waiting for the server.
 type CardMove = { seq: number; inFlight: number; base: CardPlace };
 
-type ViewMode = 'board' | 'list' | 'backlog' | 'cycles';
+type ViewMode = 'board' | 'list' | 'backlog' | 'cycles' | 'timeline';
 
 export function App() {
   const [booting, setBooting] = useState(true);
@@ -100,6 +102,9 @@ export function App() {
   // focus elsewhere ends that.
   const refocusId = useRef<string | null>(null);
   const moveSeq = useRef(new Map<string, CardMove>()); // issue ID -> its drags in flight
+  // issue ID -> its latest timeline date change: only that one's reply is applied,
+  // since with quick key presses an earlier reply can arrive last.
+  const dateSeq = useRef(new Map<string, number>());
   const [sseConnected, setSseConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
 
@@ -426,8 +431,8 @@ export function App() {
   // each top to bottom; elsewhere the list order. j/k and Enter follow it.
   const navIssues = useMemo(
     () =>
-      view === 'cycles'
-        ? [] // the cycles view shows no issues
+      view === 'cycles' || view === 'timeline'
+        ? [] // no list to walk: cycles show no issues, timeline bars take Tab
         : view === 'board'
           ? states.flatMap((st) =>
               filteredIssues.filter((i) => i.state_id === st.id).sort((a, b) => a.position - b.position)
@@ -736,6 +741,39 @@ export function App() {
     }
   };
 
+  // changeDates sets an issue's start and due dates from the timeline: shown
+  // at once, sent through the API (SSE tells the other viewers), and put
+  // back with the server's reason if it refuses.
+  const changeDates = async (before: Issue, patch: Partial<Pick<Issue, 'start_date' | 'due_date'>>) => {
+    setMoveError('');
+    const projectAtChange = projectIdRef.current;
+    const seq = (dateSeq.current.get(before.id) ?? 0) + 1;
+    dateSeq.current.set(before.id, seq);
+    const latest = () => dateSeq.current.get(before.id) === seq;
+    setIssues((prev) => prev.map((it) => (it.id === before.id ? { ...it, ...patch } : it)));
+    try {
+      const saved = await api.updateIssue(before.identifier, patch);
+      if (!latest()) return;
+      setIssues((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
+      const when = saved.start_date && saved.due_date ? `${saved.start_date} to ${saved.due_date}` : saved.due_date ? `due ${saved.due_date}` : `starts ${saved.start_date}`;
+      setMoveNote(`${saved.identifier} now ${when}.`);
+    } catch (err) {
+      if (projectIdRef.current !== projectAtChange) return;
+      const why = err instanceof Error ? err.message : String(err);
+      if (!latest()) {
+        setMoveError(`An earlier change to the dates of ${before.identifier} (${before.title}) was refused: ${why}.`);
+        return;
+      }
+      const changed = (it: Issue) => Object.entries(patch).every(([k, v]) => it[k as keyof Issue] === v);
+      setIssues((prev) =>
+        prev.map((it) =>
+          it.id === before.id && changed(it) ? { ...it, start_date: before.start_date, due_date: before.due_date } : it
+        )
+      );
+      setMoveError(`Could not change the dates of ${before.identifier} (${before.title}): ${why}. They are back as they were.`);
+    }
+  };
+
   // moveByKeyboard moves a card one column left (-1) or right (+1), to the
   // bottom of that column, as a drop on the column does.
   const moveByKeyboard = async (iss: Issue, step: -1 | 1) => {
@@ -879,6 +917,7 @@ export function App() {
                   { id: 'list' as const, label: 'All issues', icon: List },
                   { id: 'backlog' as const, label: 'Backlog', icon: Inbox },
                   { id: 'cycles' as const, label: 'Cycles', icon: Timer },
+                  { id: 'timeline' as const, label: 'Timeline', icon: GanttChart },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
@@ -1244,6 +1283,20 @@ export function App() {
                   </div>
                 )}
               </div>
+            )}
+
+            {view === 'timeline' && (
+              <TimelineView
+                issues={filteredIssues}
+                cycles={cycles}
+                today={today}
+                onOpen={(iss) => setSelectedIssueRef(iss.identifier)}
+                onChangeDates={changeDates}
+                onNote={(text) => {
+                  setMoveNote('');
+                  setTimeout(() => setMoveNote(text)); // the same note twice is read out twice
+                }}
+              />
             )}
 
             {view === 'cycles' && (

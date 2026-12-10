@@ -409,6 +409,7 @@ CREATE TABLE IF NOT EXISTS issues (
 	creator_id  TEXT NOT NULL REFERENCES users(id),
 	cycle_id    TEXT REFERENCES cycles(id) ON DELETE SET NULL,
 	due_date    TEXT, -- YYYY-MM-DD
+	start_date  TEXT, -- YYYY-MM-DD, no later than due_date
 	position    REAL NOT NULL DEFAULT 1000,
 	created_at  DATETIME NOT NULL,
 	updated_at  DATETIME NOT NULL,
@@ -551,6 +552,7 @@ func (s *Store) migrate() error {
 		{"comments", "via", "TEXT NOT NULL DEFAULT ''"},           // v0.3
 		{"activities", "via", "TEXT NOT NULL DEFAULT ''"},         // v0.3
 		{"issues", "due_date", "TEXT"},                            // #5
+		{"issues", "start_date", "TEXT"},                          // Timeline
 	} {
 		if err := s.addColumn(c.table, c.column, c.def); err != nil {
 			return err

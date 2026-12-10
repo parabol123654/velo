@@ -49,6 +49,7 @@ type ImportIssue struct {
 	Labels        []string        `json:"labels,omitempty"`         // names; missing ones are created
 	Assignee      string          `json:"assignee,omitempty"`       // email of a Velo user; otherwise left unassigned
 	Cycle         string          `json:"cycle,omitempty"`          // name; created if missing
+	StartDate     string          `json:"start_date,omitempty"`     // YYYY-MM-DD, no later than due_date
 	DueDate       string          `json:"due_date,omitempty"`       // YYYY-MM-DD
 	Parent        string          `json:"parent,omitempty"`         // external ID of the parent
 	CreatedAt     time.Time       `json:"created_at,omitzero"`      // kept on the issue
@@ -178,6 +179,10 @@ func checkImportBatch(b *ImportBatch) error {
 			return bad("%s: created_at must be between the years 0 and 9999 in UTC", id)
 		case checkDueDate(it.DueDate) != nil:
 			return bad("%s: due_date must be a date written YYYY-MM-DD, got %q", id, it.DueDate)
+		case checkDate("start_date", it.StartDate) != nil:
+			return bad("%s: start_date must be a date written YYYY-MM-DD, got %q", id, it.StartDate)
+		case it.StartDate != "" && it.DueDate != "" && it.StartDate > it.DueDate:
+			return bad("%s: start_date %s is after due_date %s", id, it.StartDate, it.DueDate)
 		}
 		issues[id] = true
 		for _, l := range it.Labels {
@@ -498,10 +503,10 @@ func (im *importer) createIssue(b *ImportBatch, it ImportIssue) (*Issue, error) 
 	}
 	if _, err := im.tx.Exec(`
 		INSERT INTO issues (id, project_id, number, identifier, title, description,
-			state_id, priority, assignee_id, creator_id, cycle_id, due_date, position, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			state_id, priority, assignee_id, creator_id, cycle_id, start_date, due_date, position, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		iss.ID, im.proj.ID, seq, iss.Identifier, strings.TrimSpace(it.Title), importDescription(it, unassigned),
-		stateID, it.Priority, nullStr(assigneeID), im.actorID, nullStr(cycleID), nullStr(it.DueDate), pos, created, now,
+		stateID, it.Priority, nullStr(assigneeID), im.actorID, nullStr(cycleID), nullStr(it.StartDate), nullStr(it.DueDate), pos, created, now,
 	); err != nil {
 		return nil, err
 	}
