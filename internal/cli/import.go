@@ -57,7 +57,7 @@ func runImport(args []string) error {
 		if err := common.check(); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "Reading %s from GitHub...\n", repo)
+		fmt.Fprintf(Stderr, "Reading %s from GitHub...\n", repo)
 		b, err := (&importer.GitHub{APIURL: *api, Token: githubToken(*api, *token), Users: users}).Batch(repo)
 		if err != nil {
 			return err
@@ -181,7 +181,7 @@ func (o *importCommon) send(b *db.ImportBatch) error {
 		return err
 	}
 	if len(b.Issues) == 0 {
-		fmt.Println("Nothing to import: no issues found.")
+		fmt.Fprintln(stdout, "Nothing to import: no issues found.")
 		return nil
 	}
 	res, err := sendImport(newAPIClient(*o.url, *o.token), *o.project, b, *o.dryRun)
@@ -223,7 +223,7 @@ func (m stateMap) Set(v string) error {
 
 func printWarnings(warnings []string) {
 	for _, w := range warnings {
-		fmt.Fprintln(os.Stderr, "warning:", w)
+		fmt.Fprintln(Stderr, "warning:", w)
 	}
 }
 
@@ -263,7 +263,7 @@ func sendImport(c *client.Client, project string, b *db.ImportBatch, dryRun bool
 		return nil, err
 	}
 	if dryRun && len(parts) > 1 {
-		fmt.Fprintf(os.Stderr, "The import needs %d requests; the dry run checks each alone, so parents and links between them are checked when you import.\n", len(parts))
+		fmt.Fprintf(Stderr, "The import needs %d requests; the dry run checks each alone, so parents and links between them are checked when you import.\n", len(parts))
 	}
 	all := map[string]bool{}
 	for _, it := range b.Issues {
@@ -407,17 +407,17 @@ func withinPart(b *db.ImportBatch, all map[string]bool) *db.ImportBatch {
 }
 
 func printImportResult(r *db.ImportResult, project string) {
-	fmt.Printf("%s into %s.\n", r.Summary(), strings.ToUpper(project))
+	fmt.Fprintf(stdout, "%s into %s.\n", r.Summary(), strings.ToUpper(project))
 	if len(r.LabelsCreated) > 0 {
-		fmt.Printf("New labels: %s\n", strings.Join(r.LabelsCreated, ", "))
+		fmt.Fprintf(stdout, "New labels: %s\n", strings.Join(r.LabelsCreated, ", "))
 	}
 	if len(r.CyclesCreated) > 0 {
-		fmt.Printf("New cycles: %s\n", strings.Join(r.CyclesCreated, ", "))
+		fmt.Fprintf(stdout, "New cycles: %s\n", strings.Join(r.CyclesCreated, ", "))
 	}
 	if len(r.Unassigned) > 0 {
-		fmt.Printf("Left unassigned, no enabled Velo user matches (%d):\n", len(r.Unassigned))
+		fmt.Fprintf(stdout, "Left unassigned, no enabled Velo user matches (%d):\n", len(r.Unassigned))
 		for _, u := range r.Unassigned {
-			fmt.Printf("  %s\n", u)
+			fmt.Fprintf(stdout, "  %s\n", u)
 		}
 	}
 }

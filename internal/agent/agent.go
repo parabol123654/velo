@@ -32,6 +32,9 @@ type Config struct {
 	DryRun  bool          // report what would run, change nothing
 	URL     string        // passed to the command as VELO_URL
 	Token   string        // passed to the command as VELO_TOKEN
+	// Output gets the command's own stdout and stderr as they are (colors,
+	// progress lines); nil sends them to Run's log writer.
+	Output io.Writer
 }
 
 // Run handles issues one at a time until ctx ends (or after one issue with Once).
@@ -210,7 +213,11 @@ func runCommand(ctx context.Context, cfg Config, ref, prompt string, log io.Writ
 		c.Stdin = strings.NewReader(prompt)
 	}
 	tail := &tailBuffer{max: 3000}
-	out := io.MultiWriter(log, tail)
+	dst := log
+	if cfg.Output != nil {
+		dst = cfg.Output
+	}
+	out := io.MultiWriter(dst, tail)
 	c.Stdout, c.Stderr = out, out
 	c.WaitDelay = 5 * time.Second // don't hang on children that keep the pipes open
 
