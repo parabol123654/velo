@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -238,7 +239,8 @@ func TestQATerminalJSONAndExportExact(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := run("project", "export", "EVL", "--format", f); got != string(want) {
+		// Two exports a second apart differ in exported_at only.
+		if got := run("project", "export", "EVL", "--format", f); exportedAt.ReplaceAllString(got, "") != exportedAt.ReplaceAllString(string(want), "") {
 			t.Errorf("project export --format %s differs from the API's bytes", f)
 		}
 		if !bytes.Contains(want, []byte("\x7f\u009b")) {
@@ -525,3 +527,6 @@ func TestQATermWriterSplitRune(t *testing.T) {
 		t.Logf("a rune split across writes prints as %q (not reachable by today's callers)", out)
 	}
 }
+
+// exportedAt matches the one field a JSON export takes from the clock.
+var exportedAt = regexp.MustCompile(`"exported_at":\s*"[^"]*"`)
