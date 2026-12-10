@@ -59,6 +59,9 @@ export function timelineRows(issues: Issue[]): Row[] {
     for (const child of (children.get(it.id) ?? []).sort(byStart)) add(child, depth + 1);
   };
   for (const it of dated.filter((d) => !d.parent_id || !ids.has(d.parent_id)).sort(byStart)) add(it, 0);
+  // Issues in a parent loop (older data may hold one) have no root: each
+  // loop starts at its earliest issue, so none goes missing.
+  for (const it of dated.filter((d) => !seen.has(d.id)).sort(byStart)) add(it, 0);
   return rows;
 }
 

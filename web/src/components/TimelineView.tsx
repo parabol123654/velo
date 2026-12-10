@@ -75,6 +75,8 @@ export function TimelineView({
   }, [rows, bands, today, scale]);
   const width = (last - first + 1) * dw;
   const x = (d: string) => (dayNumber(d) - first) * dw;
+  // A band starting before the drawn days starts at the edge.
+  const bandLeft = (c: Cycle) => (Math.max(dayNumber(c.start_date), first) - first) * dw;
 
   const shown = (it: Issue): Issue => {
     if (!drag || drag.id !== it.id) return it;
@@ -185,7 +187,10 @@ export function TimelineView({
                   <div
                     key={c.id}
                     className="absolute inset-y-0 bg-raised border-x border-line"
-                    style={{ left: x(c.start_date), width: (dayNumber(c.end_date) - dayNumber(c.start_date) + 1) * dw }}
+                    style={{
+                      left: bandLeft(c),
+                      width: (Math.min(dayNumber(c.end_date), last) - Math.max(dayNumber(c.start_date), first) + 1) * dw,
+                    }}
                   />
                 ))}
                 <div className="absolute inset-y-0 border-l border-line-strong" style={{ left: x(today) + dw / 2 }} />
@@ -195,7 +200,7 @@ export function TimelineView({
                   <div className="sticky left-0 shrink-0 bg-surface border-r border-line" style={{ width: LABEL_WIDTH }} />
                   <div className="relative" style={{ width }}>
                     {bands.map((c) => (
-                      <span key={c.id} className="absolute top-0.5 t-meta text-muted whitespace-nowrap" style={{ left: x(c.start_date) + 4 }}>
+                      <span key={c.id} className="absolute top-0.5 t-meta text-muted whitespace-nowrap" style={{ left: bandLeft(c) + 4 }}>
                         {c.name}
                       </span>
                     ))}

@@ -221,4 +221,18 @@ describe('Timeline view', () => {
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('shows an earlier change saved after the latest one was refused, with no live update', async () => {
+    await openTimeline();
+    held = [];
+    bar('DEV-1').focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(held).toHaveLength(1));
+    refuse = 'validation error: no';
+    await userEvent.keyboard('{ArrowRight}');
+    expect((await screen.findByRole('alert')).textContent).toContain('no');
+    expect(bar('DEV-1').getAttribute('aria-label')).toBe('DEV-1 Task 1, 2026-05-10 to 2026-05-12');
+    held![0](); // the first press was saved: 2026-05-13
+    await waitFor(() => expect(bar('DEV-1').getAttribute('aria-label')).toBe('DEV-1 Task 1, 2026-05-10 to 2026-05-13'));
+  });
 });

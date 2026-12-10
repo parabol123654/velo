@@ -102,9 +102,15 @@ export function App() {
   // focus elsewhere ends that.
   const refocusId = useRef<string | null>(null);
   const moveSeq = useRef(new Map<string, CardMove>()); // issue ID -> its drags in flight
-  // issue ID -> its latest timeline date change: only that one's reply is applied,
-  // since with quick key presses an earlier reply can arrive last.
-  const dateSeq = useRef(new Map<string, number>());
+  // issue ID -> its timeline date changes in flight: only the latest one's
+  // reply is applied (with quick key presses an earlier reply can arrive
+  // last), and base holds the dates the server last confirmed, which a
+  // refusal puts back.
+  // latestRefused: the latest change was refused, so an earlier one saved
+  // after it decides the dates.
+  const dateSeq = useRef(
+    new Map<string, { seq: number; inFlight: number; latestRefused?: boolean; base: Pick<Issue, 'start_date' | 'due_date'> }>()
+  );
   const [sseConnected, setSseConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
 
@@ -747,27 +753,52 @@ export function App() {
   const changeDates = async (before: Issue, patch: Partial<Pick<Issue, 'start_date' | 'due_date'>>) => {
     setMoveError('');
     const projectAtChange = projectIdRef.current;
-    const seq = (dateSeq.current.get(before.id) ?? 0) + 1;
-    dateSeq.current.set(before.id, seq);
-    const latest = () => dateSeq.current.get(before.id) === seq;
+    const prev = dateSeq.current.get(before.id);
+    const entry = {
+      seq: (prev?.seq ?? 0) + 1,
+      inFlight: (prev?.inFlight ?? 0) + 1,
+      base: prev && prev.inFlight > 0 ? prev.base : { start_date: before.start_date, due_date: before.due_date },
+    };
+    dateSeq.current.set(before.id, entry);
+    const seq = entry.seq;
+    const latest = () => dateSeq.current.get(before.id)?.seq === seq;
+    const settled = (confirmed?: Issue) => {
+      const e = dateSeq.current.get(before.id);
+      if (!e) return;
+      if (confirmed) e.base = { start_date: confirmed.start_date, due_date: confirmed.due_date };
+      if (--e.inFlight === 0) dateSeq.current.delete(before.id);
+    };
     setIssues((prev) => prev.map((it) => (it.id === before.id ? { ...it, ...patch } : it)));
     try {
       const saved = await api.updateIssue(before.identifier, patch);
-      if (!latest()) return;
+      const isLatest = latest();
+      const e = dateSeq.current.get(before.id);
+      // The last reply in, after the latest change was refused: the server
+      // now holds this one, and no SSE event may come to say so.
+      const lastAfterRefusal = !isLatest && e?.inFlight === 1 && e.latestRefused;
+      settled(saved);
+      if ((!isLatest && !lastAfterRefusal) || projectIdRef.current !== projectAtChange) return;
       setIssues((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
       const when = saved.start_date && saved.due_date ? `${saved.start_date} to ${saved.due_date}` : saved.due_date ? `due ${saved.due_date}` : `starts ${saved.start_date}`;
       setMoveNote(`${saved.identifier} now ${when}.`);
     } catch (err) {
+      const isLatest = latest();
+      const base = dateSeq.current.get(before.id)?.base ?? { start_date: before.start_date, due_date: before.due_date };
+      if (isLatest) {
+        const e = dateSeq.current.get(before.id);
+        if (e) e.latestRefused = true;
+      }
+      settled();
       if (projectIdRef.current !== projectAtChange) return;
       const why = err instanceof Error ? err.message : String(err);
-      if (!latest()) {
+      if (!isLatest) {
         setMoveError(`An earlier change to the dates of ${before.identifier} (${before.title}) was refused: ${why}.`);
         return;
       }
       const changed = (it: Issue) => Object.entries(patch).every(([k, v]) => it[k as keyof Issue] === v);
       setIssues((prev) =>
         prev.map((it) =>
-          it.id === before.id && changed(it) ? { ...it, start_date: before.start_date, due_date: before.due_date } : it
+          it.id === before.id && changed(it) ? { ...it, start_date: base.start_date, due_date: base.due_date } : it
         )
       );
       setMoveError(`Could not change the dates of ${before.identifier} (${before.title}): ${why}. They are back as they were.`);
