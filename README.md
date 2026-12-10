@@ -165,7 +165,7 @@ A delivery that fails (no 2xx reply within 10 seconds) is retried up to three ti
 cp -r ./data/uploads backup-uploads/
 ```
 
-Backup only reads the database and never upgrades its schema, so a newer `velo` binary can back up the data of an older running server. Don't copy `velo.db` alone while the server runs: recent writes may still be in `velo.db-wal`. To restore, stop Velo and put the backup in place as `data/velo.db`. In Docker: `docker exec <container> velo backup --data /data /data/backup.db`.
+Backup only reads the database and never upgrades its schema, so a newer `velo` binary can back up the data of an older running server. It also works for a user who can read the data directory but not write it, while the server is stopped; if the server is running, left a `velo.db-wal` holding changes, or starts during such a backup (the backup holds `velo.lock` so it cannot), the backup refuses and says to run it as the server's user. Don't copy `velo.db` alone while the server runs: recent writes may still be in `velo.db-wal`. To restore, stop Velo and put the backup in place as `data/velo.db`. In Docker: `docker exec <container> velo backup --data /data /data/backup.db`.
 
 Older versions kept uploads after their issue was deleted. `./velo uploads prune --data ./data` lists unused uploads older than a day; add `--apply` to delete them.
 
