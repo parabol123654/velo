@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "project": {
+    "key": "DEMO",
+    "name": "Demo project",
+    "description": "Sample data from make demo: open an issue, drag a card, or press C to create one."
+  },
+  "labels": [
+    {
+      "name": "bug",
+      "color": "#ef4444"
+    },
+    {
+      "name": "feature",
+      "color": "#6366f1"
+    },
+    {
+      "name": "improvement",
+      "color": "#0ea5e9"
+    },
+    {
+      "name": "chore",
+      "color": "#64748b"
+    },
+    {
+      "name": "agent",
+      "color": "#64748b"
+    }
+  ],
+  "cycles": [
+    {
+      "name": "Sprint 1",
+      "start_date": "2027-01-04",
+      "end_date": "2027-01-17",
+      "status": "active"
+    }
+  ],
+  "issues": [
+    {
+      "identifier": "OLD-1",
+      "number": 1,
+      "title": "Sign-in page shows the wrong error for a locked account",
+      "description": "A locked account is told \"wrong password\". Say it is locked and when to try again.\n\n- [x] Reproduce with five wrong passwords\n- [ ] Show the lock message\n- [ ] Test the retry time",
+      "state_name": "In Progress",
+      "priority": 3,
+      "labels": [
+        "bug"
+      ],
+      "cycle_name": "Sprint 1",
+      "due_date": "2027-01-15",
+      "assignee": "demo@velo.local",
+      "comments": [
+        {
+          "author": "Demo User",
+          "body": "Reproduced: the API answers 429, the page shows the 401 text."
+        },
+        {
+          "author": "Lan (support)",
+          "body": "Three customers asked about this this week."
+        }
+      ]
+    },
+    {
+      "identifier": "OLD-2",
+      "number": 2,
+      "title": "Export a project as CSV",
+      "description": "Spreadsheet people ask for it. Same columns as the list view.\n\n- [ ] Pick the columns\n- [ ] Escape commas and quotes\n- [ ] Add a download button",
+      "state_name": "Todo",
+      "priority": 2,
+      "labels": [
+        "feature",
+        "agent"
+      ],
+      "cycle_name": "Sprint 1"
+    },
+    {
+      "identifier": "OLD-3",
+      "number": 3,
+      "title": "Write the CSV exporter",
+      "description": "The pure function: issues in, CSV bytes out.\n\n- [ ] Header row\n- [ ] RFC 4180 quoting",
+      "state_name": "Todo",
+      "priority": 2,
+      "labels": [
+        "agent"
+      ],
+      "parent_identifier": "OLD-2"
+    },
+    {
+      "identifier": "OLD-4",
+      "number": 4,
+      "title": "Add the CSV download button",
+      "description": "Next to the JSON export in Settings.",
+      "state_name": "Backlog",
+      "priority": 1,
+      "labels": [
+        "feature"
+      ],
+      "parent_identifier": "OLD-2"
+    },
+    {
+      "identifier": "OLD-5",
+      "number": 5,
+      "title": "Rate-limit the public status page",
+      "description": "It is the only page that hits the database for anonymous users.",
+      "state_name": "Todo",
+      "priority": 3,
+      "labels": [
+        "improvement",
+        "agent"
+      ],
+      "due_date": "2027-01-31"
+    },
+    {
+      "identifier": "OLD-6",
+      "number": 6,
+      "title": "Upgrade the database driver",
+      "description": "Fixes the slow first query after a restart.",
+      "state_name": "In Review",
+      "priority": 2,
+      "labels": [
+        "chore"
+      ],
+      "cycle_name": "Sprint 1",
+      "assignee": "demo@velo.local",
+      "comments": [
+        {
+          "author": "Demo User",
+          "body": "Benchmarks look the same; the first query went from 900 ms to 40 ms."
+        }
+      ]
+    },
+    {
+      "identifier": "OLD-7",
+      "number": 7,
+      "title": "Dark mode flickers on load",
+      "description": "The theme was applied after the first paint.",
+      "state_name": "Done",
+      "priority": 1,
+      "labels": [
+        "bug"
+      ],
+      "cycle_name": "Sprint 1"
+    },
+    {
+      "identifier": "OLD-8",
+      "number": 8,
+      "title": "Release 1.2",
+      "description": "Cut the release once the sign-in fix and the CSV export are in.\n\n- [ ] Changelog\n- [ ] Tag\n- [ ] Announce",
+      "state_name": "Todo",
+      "priority": 4,
+      "labels": [],
+      "due_date": "2027-02-01",
+      "assignee": "demo@velo.local"
+    },
+    {
+      "identifier": "OLD-9",
+      "number": 9,
+      "title": "A ? key that lists the keyboard shortcuts",
+      "description": "Today they are only in the docs: C creates an issue, j/k and Enter move and open, Shift+Arrow moves a card to the column beside it.",
+      "state_name": "Backlog",
+      "priority": 0,
+      "labels": [
+        "improvement"
+      ]
+    },
+    {
+      "identifier": "OLD-10",
+      "number": 10,
+      "title": "Search ignores Vietnamese accents",
+      "description": "\"loi\" should find \"lỗi\".",
+      "state_name": "Done",
+      "priority": 2,
+      "labels": [
+        "bug"
+      ]
+    },
+    {
+      "identifier": "OLD-11",
+      "number": 11,
+      "title": "Document the API tokens page",
+      "description": "Explain read-only and project-limited tokens with an example for agents.",
+      "state_name": "Todo",
+      "priority": 1,
+      "labels": [
+        "chore",
+        "agent"
+      ]
+    },
+    {
+      "identifier": "OLD-12",
+      "number": 12,
+      "title": "Old onboarding email",
+      "description": "Replaced by the in-app tour.",
+      "state_name": "Canceled",
+      "priority": 0,
+      "labels": []
+    }
+  ],
+  "links": [
+    {
+      "source": "OLD-1",
+      "kind": "blocks",
+      "target": "OLD-8"
+    },
+    {
+      "source": "OLD-2",
+      "kind": "blocks",
+      "target": "OLD-8"
+    },
+    {
+      "source": "OLD-5",
+      "kind": "relates",
+      "target": "OLD-1"
+    }
+  ]
+}

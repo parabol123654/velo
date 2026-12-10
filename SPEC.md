@@ -116,7 +116,7 @@ Places where the code falls short of this spec or of the rules in [CONTRIBUTING.
 17. **`velo backup` fails from a data directory it cannot write.** A read-only connection to a WAL database still creates `velo.db-shm`, so after a clean stop (no `-wal`/`-shm` left) a backup run by a user who cannot write the directory fails with `attempt to write a readonly database`. Reading the file as `immutable=1` would work only while no server can start, which backup cannot know. Done when: such a backup succeeds or fails with a message naming the cause, and a server that starts during it can never yield a silently torn copy.
 18. **The CLI prints user text to the terminal unfiltered.** Titles, comment bodies, project names and user names are accepted with any characters and printed as they are by `velo issue list`, `velo issue view` and the other text output, so a title holding an ANSI escape sequence can recolor, hide or rewrite what a teammate's terminal shows. Done when: the CLI's text output (not `--json`) shows ASCII control characters other than tab and newline, and the escape character above all, in a visible escaped form, with a test that a title holding `\x1b[2J` prints no escape byte.
 21. **Cycle and workflow state names need not be unique.** `CreateCycle`, `CreateWorkflowState` and the state rename accept a name a project already has, so lookups by name (`cycle:`, `state:`, a state given by name, import) pick one at random, and a JSON round trip merges two same-named cycles or states. Done when: a name that matches another ignoring case is a 409 on create and rename.
-33. **Setup and onboarding need guesswork.** There is no demo data; `ci.yml` and `docker.yml` pin actions by tag; the Docker image builds with the moving `golang:1.26-alpine`. Done when: `make demo` exists and CI pins actions by SHA and the base image by digest.
+33. **CI and the image build from moving references.** `ci.yml` and `docker.yml` pin actions by tag, and the Docker image builds with the moving `golang:1.26-alpine`. Done when: CI pins actions by SHA and the base image by digest.
 34. **A large project import stalls the server.** `ImportProjectBundle` is one transaction on the database's only connection, so every other request, `/api/health` included, waits until it commits: about 12 s for 5,000 issues, and minutes near the 32 MB file limit; CLI and MCP calls time out after 15 s meanwhile. Measured by QA (gap 32). Done when: a 32 MB bundle import keeps other requests answering within a second, or the import's size limit keeps the stall under a few seconds and says so.
 
 ## Next
@@ -138,4 +138,5 @@ internal/mcp/     MCP stdio server
 internal/client/  HTTP client shared by CLI, MCP and the agent runner
 internal/agent/   velo agent: runs a local coding agent on labeled issues
 web/src/          React + TypeScript + Tailwind UI; live.ts holds the SSE reducer
+demo/, scripts/   make demo: a sample project bundle and the script that serves it
 ```

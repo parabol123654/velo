@@ -1,4 +1,4 @@
-.PHONY: all build build-web build-go test test-web check race clean run
+.PHONY: all build build-web build-go test test-web check race clean run demo
 
 # The release tag, e.g. v0.3.0 (or v0.3.0-4-gabc1234 between tags); "dev" without git.
 # Override with `make VERSION=v0.3.0`; an unrelated VERSION environment variable is ignored.
@@ -37,6 +37,10 @@ race: build-web
 
 run: build
 	./velo serve --addr :8080 --data ./data
+
+# A throwaway server with a sample project (demo/demo.json); Ctrl-C deletes it.
+demo: build
+	sh ./scripts/demo.sh
 
 clean:
 	rm -f velo velo.exe
