@@ -123,7 +123,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil {
-		_ = s.store.DeleteSession(c.Value)
+		if err := s.store.DeleteSession(c.Value); db.IsBusy(err) {
+			writeErr(w, err) // a large import runs: the session would live on
+			return
+		}
 		s.hub.DisconnectSession(c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{

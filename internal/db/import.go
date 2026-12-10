@@ -108,7 +108,10 @@ func (s *Store) ImportIssues(actorID, projectRef string, b *ImportBatch, dryRun 
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.db.Begin()
+	// On the import connection, so reads go on meanwhile (gap 34). Never
+	// call this inside inTx: both want that one connection.
+	defer s.beginImport()()
+	tx, err := dbConn{s.longDB()}.Begin()
 	if err != nil {
 		return nil, err
 	}

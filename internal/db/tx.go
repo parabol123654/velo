@@ -83,10 +83,12 @@ func (sp *savepoint) Rollback() error {
 // included, goes to one transaction, committed when f returns nil. Nothing f
 // writes is seen by others before that, and an error or a crash leaves none
 // of it. The Store f gets is quiet: notifications would go out before the
-// commit, for writes that may yet be rolled back. The database allows one
-// connection, so until f returns every other query waits: f must not use s.
+// commit, for writes that may yet be rolled back. It runs on the import
+// connection (longDB), so s keeps reading meanwhile, without f's writes,
+// and a write through s waits for f's transaction: f must not use s.
 func (s *Store) inTx(f func(*Store) error) error {
-	tx, err := s.raw.Begin()
+	defer s.beginImport()()
+	tx, err := s.longDB().Begin()
 	if err != nil {
 		return err
 	}
