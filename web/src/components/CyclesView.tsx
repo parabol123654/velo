@@ -1,6 +1,7 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
 import { api, Cycle } from '../api';
+import { ErrorLine } from './ErrorLine';
 import { Glyph, GlyphKind } from './Glyph';
 
 const STATUS: Record<Cycle['status'], { glyph: GlyphKind; label: string }> = {
@@ -19,6 +20,7 @@ export function CyclesView({
   cycleEnd,
   setCycleEnd,
   handleCreateCycle,
+  createError,
   filterCycle,
   setFilterCycle,
   onOpenBoard,
@@ -31,6 +33,7 @@ export function CyclesView({
   cycleEnd: string;
   setCycleEnd: (v: string) => void;
   handleCreateCycle: (e: React.FormEvent) => void;
+  createError: string;
   filterCycle: string;
   setFilterCycle: (v: string) => void;
   onOpenBoard: () => void;
@@ -79,6 +82,11 @@ export function CyclesView({
         <button type="submit" className="btn-secondary px-4 py-1.5 t-table font-medium cursor-pointer">
           Create cycle
         </button>
+        {createError && (
+          <div className="basis-full">
+            <ErrorLine text={createError} />
+          </div>
+        )}
       </form>
 
       <div className="space-y-4">

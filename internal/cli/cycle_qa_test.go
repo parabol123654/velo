@@ -103,7 +103,10 @@ func TestQACycleUpdateFlags(t *testing.T) {
 func TestQACycleUpdateErrors(t *testing.T) {
 	e := newQACycleCLI(t)
 	e.st.CreateCycle(e.pid, "Dup", "", "", "", "active")
-	e.st.CreateCycle(e.pid, "DUP", "", "", "", "active")
+	// Names are unique now (gap 21); an older version could leave this pair.
+	if _, err := e.st.DB().Exec(`INSERT INTO cycles (id, project_id, name, description, start_date, end_date, status, created_at) VALUES ('legacy-dup', ?, 'DUP', '', '', '', 'active', CURRENT_TIMESTAMP)`, e.pid); err != nil {
+		t.Fatal(err)
+	}
 	sprint := e.cycle(t, "Sprint 1")
 	ops, _ := e.st.GetProject("OPS")
 	users, _ := e.st.ListUsers()

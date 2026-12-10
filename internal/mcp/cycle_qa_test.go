@@ -14,6 +14,18 @@ import (
 	"github.com/parabol123654/velo/web"
 )
 
+// legacyCycle inserts a cycle as an older Velo could, with a name that
+// another cycle of the project already has.
+func legacyCycle(t *testing.T, st *db.Store, projectID, name, desc, status string) *db.Cycle {
+	t.Helper()
+	c := &db.Cycle{ID: "legacy-" + strings.ReplaceAll(name, " ", "-"), ProjectID: projectID, Name: name, Description: desc, Status: status}
+	if _, err := st.DB().Exec(`INSERT INTO cycles (id, project_id, name, description, start_date, end_date, status, created_at) VALUES (?, ?, ?, ?, '', '', ?, CURRENT_TIMESTAMP)`,
+		c.ID, projectID, name, desc, status); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func qaCycles(t *testing.T, st *db.Store, project string) []db.Cycle {
 	t.Helper()
 	p, err := st.GetProject(project)
@@ -33,7 +45,8 @@ func TestQAMCPUpdateCycleNameResolution(t *testing.T) {
 	api, st := newMCPTestAPI(t)
 	p, _ := st.GetProject("VELO")
 	dupA, _ := st.CreateCycle(p.ID, "Sprint", "a", "", "", "active")
-	dupB, _ := st.CreateCycle(p.ID, "SPRINT", "b", "", "", "active")
+	// Names are unique now (gap 21); an older version could leave a pair like this.
+	dupB := legacyCycle(t, st, p.ID, "SPRINT", "b", "active")
 	target, _ := st.CreateCycle(p.ID, "Target", "t", "", "", "upcoming")
 	// A cycle whose name is the target's ID.
 	impostor, _ := st.CreateCycle(p.ID, target.ID, "imp", "", "", "upcoming")
@@ -81,12 +94,12 @@ func TestQAMCPUpdateCycleNameResolution(t *testing.T) {
 	if _, err := dispatchTool(api, "update_cycle", map[string]any{"project": "VELO", "cycle": "Target", "status": "active"}); err == nil {
 		t.Errorf("old name still resolves")
 	}
-	// Renaming onto another cycle's name (any case) makes that name ambiguous.
-	if _, err := dispatchTool(api, "update_cycle", map[string]any{"project": "VELO", "cycle": "hit", "name": "sprint"}); err != nil {
-		t.Fatal(err)
+	// Renaming onto another cycle's name (any case) is refused (gap 21).
+	if _, err := dispatchTool(api, "update_cycle", map[string]any{"project": "VELO", "cycle": "hit", "name": "sprint"}); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Errorf("rename onto a taken name: %v, want a 409", err)
 	}
-	if _, err := dispatchTool(api, "update_cycle", map[string]any{"project": "VELO", "cycle": "Sprint", "status": "upcoming"}); err == nil || !strings.Contains(err.Error(), "3 cycles") {
-		t.Errorf("three cycles named sprint: %v", err)
+	if _, err := dispatchTool(api, "update_cycle", map[string]any{"project": "VELO", "cycle": "Sprint", "status": "upcoming"}); err == nil || !strings.Contains(err.Error(), "2 cycles") {
+		t.Errorf("the two older cycles named sprint: %v", err)
 	}
 }
 

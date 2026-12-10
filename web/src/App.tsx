@@ -94,6 +94,7 @@ export function App() {
   const [focusedIdx, setFocusedIdx] = useState<number>(0);
   const [moveError, setMoveError] = useState(''); // why the last board move was refused
   const [createError, setCreateError] = useState(''); // why New issue or New project was refused
+  const [cycleError, setCycleError] = useState(''); // why Create cycle was refused (a taken name, say)
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
   const [moveNote, setMoveNote] = useState(''); // read out after a keyboard move
@@ -845,13 +846,19 @@ export function App() {
   const handleCreateCycle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeKey || !cycleName.trim()) return;
-    await api.createCycle(activeKey, {
-      name: cycleName.trim(),
-      description: '',
-      start_date: cycleStart,
-      end_date: cycleEnd,
-      status: 'active',
-    });
+    setCycleError('');
+    try {
+      await api.createCycle(activeKey, {
+        name: cycleName.trim(),
+        description: '',
+        start_date: cycleStart,
+        end_date: cycleEnd,
+        status: 'active',
+      });
+    } catch (err) {
+      setCycleError(err instanceof Error ? err.message : String(err)); // the draft stays, to fix and retry
+      return;
+    }
     setCycleName('');
     setCycleStart('');
     setCycleEnd('');
@@ -1340,6 +1347,7 @@ export function App() {
                 cycleEnd={cycleEnd}
                 setCycleEnd={setCycleEnd}
                 handleCreateCycle={handleCreateCycle}
+                createError={cycleError}
                 filterCycle={filterCycle}
                 setFilterCycle={setFilterCycle}
                 onOpenBoard={() => setView('board')}
