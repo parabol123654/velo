@@ -445,6 +445,9 @@ func (s *Store) ImportProjectBundle(actorID string, b *ExportBundle) (*ImportedP
 		}
 		cycleByName := map[string]string{} // foldKey(name) -> cycle ID
 		for _, c := range b.Cycles {
+			if _, ok := cycleByName[foldKey(c.Name)]; ok {
+				continue // an export from before names were unique: one cycle, as issues already treat them
+			}
 			created, err := s.CreateCycle(proj.ID, c.Name, c.Description, c.StartDate, c.EndDate, c.Status)
 			if err != nil {
 				return err

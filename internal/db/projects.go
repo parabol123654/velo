@@ -198,8 +198,16 @@ func (s *Store) CreateWorkflowState(projectID, name, category, color string, pos
 	if color == "" {
 		color = "#64748b"
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := checkNameFree(tx, "workflow_states", "state", projectID, name, ""); err != nil {
+		return nil, err
+	}
 	if position <= 0 {
-		_ = s.db.QueryRow(`SELECT COALESCE(MAX(position), 0) + 1000 FROM workflow_states WHERE project_id = ?`, projectID).Scan(&position)
+		_ = tx.QueryRow(`SELECT COALESCE(MAX(position), 0) + 1000 FROM workflow_states WHERE project_id = ?`, projectID).Scan(&position)
 	}
 	st := &WorkflowState{
 		ID:        newID(),
@@ -209,19 +217,23 @@ func (s *Store) CreateWorkflowState(projectID, name, category, color string, pos
 		Color:     color,
 		Position:  position,
 	}
-	_, err := s.db.Exec(
+	if _, err := tx.Exec(
 		`INSERT INTO workflow_states (id, project_id, name, category, color, position) VALUES (?, ?, ?, ?, ?, ?)`,
 		st.ID, st.ProjectID, st.Name, st.Category, st.Color, st.Position,
-	)
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
-	return st, nil
+	return st, tx.Commit()
 }
 
 func (s *Store) UpdateWorkflowState(id, name, category, color string, position *float64) (*WorkflowState, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	var st WorkflowState
-	err := s.db.QueryRow(`SELECT id, project_id, name, category, color, position FROM workflow_states WHERE id = ?`, id).
+	err = tx.QueryRow(`SELECT id, project_id, name, category, color, position FROM workflow_states WHERE id = ?`, id).
 		Scan(&st.ID, &st.ProjectID, &st.Name, &st.Category, &st.Color, &st.Position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -229,8 +241,15 @@ func (s *Store) UpdateWorkflowState(id, name, category, color string, position *
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(name) != "" {
-		st.Name = strings.TrimSpace(name)
+	if name = strings.TrimSpace(name); name != "" {
+		// Its own name in any case adds no duplicate, also where an older
+		// version left a same-named pair.
+		if foldKey(name) != foldKey(st.Name) {
+			if err := checkNameFree(tx, "workflow_states", "state", st.ProjectID, name, st.ID); err != nil {
+				return nil, err
+			}
+		}
+		st.Name = name
 	}
 	if category != "" {
 		if !validStateCategories[category] {
@@ -244,14 +263,13 @@ func (s *Store) UpdateWorkflowState(id, name, category, color string, position *
 	if position != nil {
 		st.Position = *position
 	}
-	_, err = s.db.Exec(
+	if _, err := tx.Exec(
 		`UPDATE workflow_states SET name = ?, category = ?, color = ?, position = ? WHERE id = ?`,
 		st.Name, st.Category, st.Color, st.Position, st.ID,
-	)
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
-	return &st, nil
+	return &st, tx.Commit()
 }
 
 func (s *Store) ListLabels(projectID string) ([]Label, error) {
@@ -373,15 +391,43 @@ func (s *Store) CreateCycle(projectID, name, description, startDate, endDate, st
 		Status:      status,
 		CreatedAt:   nowUTC(),
 	}
-	_, err := s.db.Exec(
-		`INSERT INTO cycles (id, project_id, name, description, start_date, end_date, status, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.ProjectID, c.Name, c.Description, c.StartDate, c.EndDate, c.Status, c.CreatedAt,
-	)
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
-	return c, nil
+	defer tx.Rollback()
+	if err := checkNameFree(tx, "cycles", "cycle", projectID, name, ""); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO cycles (id, project_id, name, description, start_date, end_date, status, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.ProjectID, c.Name, c.Description, c.StartDate, c.EndDate, c.Status, c.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	return c, tx.Commit()
+}
+
+// checkNameFree is ErrConflict when another state or cycle (table) of the
+// project has name, compared as labels are: foldKey, since SQLite's NOCASE
+// folds ASCII only. exceptID is the row being renamed.
+func checkNameFree(q querier, table, kind, projectID, name, exceptID string) error {
+	rows, err := q.Query(`SELECT id, name FROM `+table+` WHERE project_id = ?`, projectID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, other string
+		if err := rows.Scan(&id, &other); err != nil {
+			return err
+		}
+		if id != exceptID && foldKey(other) == foldKey(name) {
+			return fmt.Errorf("%w: the project already has a %s named %q", ErrConflict, kind, other)
+		}
+	}
+	return rows.Err()
 }
 
 // UpdateCycle changes the fields set in in and keeps the others. It reads
@@ -403,9 +449,16 @@ func (s *Store) UpdateCycle(id string, in UpdateCycleInput) (*Cycle, error) {
 		return nil, err
 	}
 	if in.Name != nil {
-		if c.Name = strings.TrimSpace(*in.Name); c.Name == "" {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
 			return nil, fmt.Errorf("%w: cycle name cannot be empty", ErrValidation)
 		}
+		if foldKey(name) != foldKey(c.Name) { // as for states
+			if err := checkNameFree(tx, "cycles", "cycle", c.ProjectID, name, c.ID); err != nil {
+				return nil, err
+			}
+		}
+		c.Name = name
 	}
 	if in.Description != nil {
 		c.Description = strings.TrimSpace(*in.Description)

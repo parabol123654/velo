@@ -820,7 +820,7 @@ func toolList() []map[string]any {
 		},
 		{
 			"name":        "create_cycle",
-			"description": "Create a cycle (sprint) in a project.",
+			"description": "Create a cycle (sprint) in a project. Names are unique in a project ignoring case; a taken name is refused.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -835,7 +835,7 @@ func toolList() []map[string]any {
 		},
 		{
 			"name":        "update_cycle",
-			"description": "Change a cycle (sprint), e.g. mark it active or completed. Only the fields you pass change; omit a field (or send null) to keep its value. Pass an empty string to clear the description or a date.",
+			"description": "Change a cycle (sprint), e.g. mark it active or completed. Only the fields you pass change; omit a field (or send null) to keep its value. Pass an empty string to clear the description or a date. A new name must not be another cycle's, ignoring case.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
