@@ -988,7 +988,7 @@ export function App() {
                 </button>
               ))}
               <button
-                onClick={() => void api.logout().then(() => setUser(null))}
+                onClick={() => void api.logout().then(() => setUser(null), (e: Error) => window.alert(e.message))}
                 title="Sign out"
                 className="btn p-1 cursor-pointer"
               >

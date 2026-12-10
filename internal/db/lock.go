@@ -65,7 +65,7 @@ func LockDataDir(dir string) (interface{ Close() error }, error) {
 		if errors.As(err, &se) {
 			switch se.Code() & 0xff {
 			case 5: // SQLITE_BUSY
-				return nil, fmt.Errorf("another velo serve is using the data directory %s; stop it first, or give this one its own --data", dir)
+				return nil, fmt.Errorf("another velo serve, or a velo backup run by a user who cannot write it, is using the data directory %s; stop it first (a backup ends by itself), or give this one its own --data", dir)
 			case 8, 14: // SQLITE_READONLY, SQLITE_CANTOPEN: velo.lock cannot be made or written
 				return nil, fmt.Errorf("this user cannot write the data directory %s or its velo.lock (check their owner): %w", dir, err)
 			case 26: // SQLITE_NOTADB

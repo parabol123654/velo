@@ -118,13 +118,47 @@ func (c *Client) do(method, path string, in any, out any) error {
 	return nil
 }
 
+// busyTries is how many times a request is sent while the server answers
+// 503 with Retry-After: it is busy with a large import and wrote nothing,
+// so sending again is safe (Known gap 34).
+const busyTries = 4
+
+// busyWait sleeps before a retry; tests replace it.
+var busyWait = time.Sleep
+
 // doRaw sends an optional JSON body and returns the raw response body.
 func (c *Client) doRaw(method, path string, body io.Reader) ([]byte, error) {
+	var payload []byte
+	if body != nil {
+		var err error
+		if payload, err = io.ReadAll(body); err != nil {
+			return nil, err
+		}
+	}
+	for try := 1; ; try++ {
+		raw, status, retryAfter, err := c.send(method, path, payload, body != nil)
+		if err != nil {
+			return nil, err
+		}
+		if status == http.StatusServiceUnavailable && retryAfter > 0 && try < busyTries {
+			busyWait(min(retryAfter, 5*time.Second))
+			continue
+		}
+		return checkStatus(raw, status)
+	}
+}
+
+// send makes one request and reads the whole response.
+func (c *Client) send(method, path string, payload []byte, hasBody bool) (raw []byte, status int, retryAfter time.Duration, err error) {
+	var body io.Reader
+	if hasBody {
+		body = bytes.NewReader(payload)
+	}
 	req, err := http.NewRequest(method, c.baseURL+path, body)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
-	if body != nil {
+	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {
@@ -132,22 +166,28 @@ func (c *Client) doRaw(method, path string, body io.Reader) ([]byte, error) {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request %s %s failed: %w", method, path, err)
+		return nil, 0, 0, fmt.Errorf("request %s %s failed: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	if raw, err = io.ReadAll(resp.Body); err != nil {
+		return nil, 0, 0, err
 	}
-	if resp.StatusCode >= 400 {
+	if n, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && n > 0 {
+		retryAfter = time.Duration(n) * time.Second
+	}
+	return raw, resp.StatusCode, retryAfter, nil
+}
+
+// checkStatus turns an error status into an *APIError.
+func checkStatus(raw []byte, status int) ([]byte, error) {
+	if status >= 400 {
 		var apiErr struct {
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(raw, &apiErr) == nil && apiErr.Error != "" {
-			return nil, &APIError{Status: resp.StatusCode, Message: apiErr.Error}
+			return nil, &APIError{Status: status, Message: apiErr.Error}
 		}
-		return nil, &APIError{Status: resp.StatusCode, Message: strings.TrimSpace(string(raw))}
+		return nil, &APIError{Status: status, Message: strings.TrimSpace(string(raw))}
 	}
 	return raw, nil
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -448,12 +449,15 @@ func TestQAImportBadInput(t *testing.T) {
 	}
 }
 
-// Concurrent imports of the same batch make each issue and comment once.
+// Concurrent imports of the same batch make each issue and comment once. A
+// write by hand that meets a running import is refused as busy and writes
+// nothing (gap 34).
 func TestQAImportConcurrentSameBatch(t *testing.T) {
 	st, admin, _ := importFixture(t)
 	b := sampleBatch()
 	var wg sync.WaitGroup
-	errs := make(chan error, 8)
+	errs := make(chan error, 16)
+	var made atomic.Int32
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
@@ -468,7 +472,10 @@ func TestQAImportConcurrentSameBatch(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 5; i++ {
-			if _, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "by hand"}); err != nil {
+			switch _, err := st.CreateIssue(admin.ID, CreateIssueInput{ProjectRef: "DEV", Title: "by hand"}); {
+			case err == nil:
+				made.Add(1)
+			case !IsBusy(err):
 				errs <- err
 			}
 		}
@@ -478,8 +485,8 @@ func TestQAImportConcurrentSameBatch(t *testing.T) {
 	for err := range errs {
 		t.Errorf("concurrent import: %v", err)
 	}
-	if n := countRows(t, st, `SELECT COUNT(*) FROM issues`); n != 3+5 {
-		t.Fatalf("issues: %d, want 8", n)
+	if n := countRows(t, st, `SELECT COUNT(*) FROM issues`); n != 3+int(made.Load()) {
+		t.Fatalf("issues: %d, want 3 imported and %d by hand", n, made.Load())
 	}
 	if n := countRows(t, st, `SELECT COUNT(*) FROM comments`); n != 1 {
 		t.Fatalf("comments: %d, want 1", n)
